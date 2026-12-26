@@ -47,10 +47,11 @@ function sauber(roh) {
   if (zahl(r.minTemp) !== null) s.minTemp = r.minTemp;
   return s;
 }
-let S;
-try { S = sauber(JSON.parse(localStorage.getItem(KEY))); } catch { S = leer(); }
-function speichern() {
-  try { localStorage.setItem(KEY, JSON.stringify(S)); }
+let S = null; // nur gefüllt, solange die App entsperrt ist
+function klartext() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }
+async function speichern() {
+  if (!S) return;
+  try { await verschluesselt(S); }
   catch { melde('Speichern nicht möglich. Bitte nicht im privaten Modus öffnen.'); }
 }
 
@@ -110,7 +111,7 @@ async function amStudio() {
 }
 
 /* ---------- Oberfläche ---------- */
-let seite = 'woche', wetter = null, wetterFehler = '', uhr;
+let seite = 'woche', wetter = null, wetterFehler = '', uhr, weiter = '', verborgen = 0;
 const $ = id => document.getElementById(id);
 function melde(t) { $('meldung').textContent = t; clearTimeout(uhr); uhr = setTimeout(() => $('meldung').textContent = '', 5000); }
 const ICON = {
@@ -123,21 +124,38 @@ const NAMEN = { woche: 'Woche', rad: 'Rad', gewicht: 'Gewicht', verlauf: 'Verlau
 const knopf = (akt, text, klasse = '', arg = '') => `<button class="${klasse}" data-a="${akt}" data-arg="${arg}">${text}</button>`;
 
 function zeichne() {
+  if (!S) return zeichneSperre();
   $('nav').innerHTML = S.plan ? Object.keys(NAMEN).map(k => `<button data-a="seite" data-arg="${k}" ${k === seite ? 'aria-current="page"' : ''}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${ICON[k]}</svg>${NAMEN[k]}</button>`).join('') : '';
   $('nav').hidden = !S.plan;
   const [titel, unter, html] = !S.plan || seite === 'plan' ? ansichtPlan() : { woche: ansichtWoche, rad: ansichtRad, gewicht: ansichtGewicht, verlauf: ansichtVerlauf }[seite]();
   $('titel').textContent = titel; $('unter').textContent = unter; $('main').innerHTML = html;
+  if (weiter) { const el = document.querySelector(weiter); weiter = ''; if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); } }
 }
+
+function zeichneSperre() {
+  tresorLesen();
+  $('nav').innerHTML = ''; $('nav').hidden = true;
+  $('titel').textContent = 'Wächter Training';
+  $('unter').textContent = tresor ? 'Gesperrt' : 'Schütze deine Daten';
+  const feld = (id, text, ac, hint) => `<label>${text}<input type="password" id="${id}" autocomplete="${ac}" enterkeyhint="${hint}" required></label>`;
+  $('main').innerHTML = tresor
+    ? `${tresor.bio && faceIdMoeglich() ? knopf('faceId', 'Mit Face ID entsperren', 'hell') : ''}<form class="k" id="fAuf">${feld('pw', 'Passwort', 'current-password', 'go')}<button type="submit">Entsperren</button></form>`
+    : `<form class="k" id="fNeu"><div class="s">Deine Einträge werden mit diesem Passwort verschlüsselt. Face ID richtest du danach ein.</div>${feld('pw', 'Neues Passwort, mindestens 8 Zeichen', 'new-password', 'next')}${feld('pw2', 'Passwort wiederholen', 'new-password', 'go')}<div class="s">Vergisst du es und Face ID geht nicht, sind die Daten verloren. Speichere es im Passwort-Manager.</div><button type="submit">Passwort festlegen</button></form><label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label>`;
+}
+function entsperrt(daten) { S = sauber(daten); seite = 'woche'; }
+function abschliessen() { S = null; sperren(); wetter = null; $('meldung').textContent = ''; zeichne(); }
 
 function ansichtPlan() {
   const p = S.plan || {};
-  const wahl = (id, text, wert) => `<label>${text}<select id="${id}" required><option value="">Bitte wählen</option>${TAGE.map((t, i) => `<option value="${i}" ${wert === i ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
+  const naechsterMontag = plus(montag(heute()), 7);
+  const start = p.start || naechsterMontag;
+  const tage = (name, text, wert) => `<fieldset id="${name}"><legend>${text}</legend><div class="tage">${TAGE.map((t, i) => `<label class="tag"><input type="radio" name="${name}" value="${i}" aria-label="${t}" ${wert === i ? 'checked' : ''}><span>${t.slice(0, 2)}</span></label>`).join('')}</div></fieldset>`;
   return ['Dein Plan', 'Zweimal Studio pro Woche', `<div class="k">
-<label>Start<input type="date" id="pStart" value="${p.start || ''}"></label>
-<label>Uhrzeit<input type="time" id="pZeit" value="${p.zeit || ''}"></label>
-${wahl('pTag1', 'Fester Tag', p.tag1)}
-${wahl('pTag2', 'Zweiter Tag', p.tag2)}
-<label>Zweiter Tag ist fix ab<input type="date" id="pFix" value="${p.fixAb || ''}"></label>
+${tage('pTag1', 'Fester Tag', p.tag1)}
+${tage('pTag2', 'Zweiter Tag', p.tag2)}
+<label>Uhrzeit<input type="time" id="pZeit" value="${p.zeit || '06:00'}"></label>
+<label>Start<input type="date" id="pStart" value="${start}"></label>
+<label>Zweiter Tag ist fix ab<input type="date" id="pFix" value="${p.fixAb || plus(start, 42)}"></label>
 <div class="s">Bis dahin wählst du den zweiten Tag jede Woche neu, wenn er nicht passt.</div>
 ${knopf('planSpeichern', 'Plan speichern')}</div>`];
 }
@@ -162,14 +180,21 @@ function ansichtWoche() {
     const status = S.da[t] ? 'Bestätigt' : istKrank(t) ? 'Krank' : imUrlaub(t) ? 'Urlaub' : t < h && t >= S.plan.start ? 'Verpasst' : t < S.plan.start ? 'Vor dem Start' : 'Geplant';
     const frei = w.tage.some(x => x >= h && x >= S.plan.start && !w.geplant.includes(x) && !S.da[x] && !frei_(x));
     const darf = (status === 'Geplant' || status === 'Verpasst') && fehlt > 0 && frei;
-    out += `<div class="k ${status === 'Verpasst' ? 'warn' : ''}"><div class="r"><div><b>${lang(t)}</b><div class="s">${status} · ${zeitFuer(t)}</div></div></div>${status === 'Geplant' ? `<div class="r"><label>Uhrzeit<input type="time" data-a="zeit" data-arg="${t}" value="${zeitFuer(t)}"></label></div>${knopf('kalender', 'In den Kalender', 'leer', 'studio|' + t)}` : ''}${darf ? `<label>${status === 'Verpasst' ? 'Ersatztag wählen' : 'Verschieben auf'}<select data-a="verschieben" data-arg="${t}"><option value="">Tag wählen</option>${w.tage.filter(x => x >= h && x >= S.plan.start && !w.geplant.includes(x) && !S.da[x] && !frei_(x)).map(x => `<option value="${x}">${lang(x)}</option>`).join('')}</select></label>` : ''}</div>`;
+    const ziele = w.tage.filter(x => x >= h && x >= S.plan.start && !w.geplant.includes(x) && !S.da[x] && !frei_(x));
+    const wahl = `<select data-a="verschieben" data-arg="${t}" aria-label="Neuer Tag statt ${lang(t)}"><option value="">Tag wählen</option>${ziele.map(x => `<option value="${x}">${lang(x)}</option>`).join('')}</select>`;
+    out += `<div class="k ${status === 'Verpasst' ? 'warn' : ''}"><div class="r"><b>${lang(t)}</b><span class="s">${status}${status === 'Geplant' ? '' : ' · ' + zeitFuer(t)}</span></div>`;
+    if (status === 'Geplant') out += `<div class="r"><input class="f" type="time" data-a="zeit" data-arg="${t}" value="${zeitFuer(t)}" aria-label="Uhrzeit am ${lang(t)}">${knopf('kalender', 'In den Kalender', 'leer f', 'studio|' + t)}</div>`;
+    if (darf) out += status === 'Verpasst' ? `<label>Ersatztag wählen${wahl}</label>` : `<details><summary>Verschieben</summary>${wahl}</details>`;
+    out += '</div>';
   });
   const moeglich = new Set(w.geplant.filter(t => t >= h && !S.da[t] && !frei_(t))).size;
   if (mo <= h && fehlt > 0 && moeglich < fehlt) out += `<div class="k warn"><b>Noch ${fehlt}× Studio offen.</b><div class="s">Wähle oben einen Ersatztag, solange die Woche läuft.</div></div>`;
   const krank = S.krank.find(u => u.bis >= h);
+  const dauer = [[3, '3 Tage'], [7, '1 Woche'], [14, '2 Wochen']].map(([n, t]) => knopf('krankTage', t, 'leer f', n)).join('');
+  const eingabe = wert => `<div class="s">Inklusive Schonzeit. Die Pause beginnt heute.</div><div class="r">${dauer}</div><label>Oder bis einschließlich<input type="date" data-a="krankBis" min="${h}" value="${wert}"></label>`;
   out += krank
-    ? `<div class="k"><h2>Krank gemeldet</h2><div class="s">Bis einschließlich ${kurz(krank.bis)} ist Trainingspause.</div><label>Pause bis<input type="date" id="kBis" min="${h}" value="${krank.bis}"></label>${knopf('krank', 'Pause ändern', 'leer')}${knopf('fit', 'Ab heute wieder fit', 'leer')}</div>`
-    : `<div class="k"><h2>Krank?</h2><label>Pause bis, inklusive Schonzeit<input type="date" id="kBis" min="${h}"></label>${knopf('krank', 'Ab heute krank melden', 'leer')}</div>`;
+    ? `<div class="k"><h2>Krank bis ${kurz(krank.bis)}</h2>${knopf('fit', 'Ab heute wieder fit', 'leer')}<details><summary>Pause ändern</summary>${eingabe(krank.bis)}</details></div>`
+    : `<details class="k"><summary>Ich bin krank</summary>${eingabe('')}</details>`;
   out += '<div class="s">Was bis Mitternacht nicht ein- und ausgecheckt ist, zählt an diesem Tag nicht. Nachtragen geht nicht.</div>';
   return [h < S.plan.start ? `Start am ${kurz(S.plan.start)}` : 'Diese Woche', `KW ${kw(mo)} · ${kurz(mo)} bis ${kurz(plus(mo, 6))}`, out];
 }
@@ -178,12 +203,12 @@ function ansichtRad() {
   const h = heute(), mo = montag(h), st = S.strecke;
   const zahl = [...Array(7)].filter((_, i) => S.rad[plus(mo, i)] === 'gefahren').length;
   let out = `<div class="k"><div class="z">${zahl} von 2</div><div class="s">Fahrten diese Woche · Bonus, kein Muss</div></div>
-<div class="k"><h2>Deine Strecke</h2>${st ? `<div class="s">${esc(st.von.name)} → ${esc(st.nach.name)}</div>` : ''}
-<label>Start (Ort oder PLZ)<input id="oVon" value="${st ? esc(st.von.name.split(',')[0]) : ''}"></label>
-<label>Ziel (Ort oder PLZ)<input id="oNach" value="${st ? esc(st.nach.name.split(',')[0]) : ''}"></label>
+<details class="k" ${st ? '' : 'open'}><summary>${st ? `${esc(st.von.name)} → ${esc(st.nach.name)}` : 'Deine Strecke'}</summary>
+<label>Start (Ort oder PLZ)<input id="oVon" enterkeyhint="next" value="${st ? esc(st.von.name.split(',')[0]) : ''}"></label>
+<label>Ziel (Ort oder PLZ)<input id="oNach" enterkeyhint="next" value="${st ? esc(st.nach.name.split(',')[0]) : ''}"></label>
 <div class="r"><label>Hinfahrt<input type="time" id="oHin" value="${st ? st.hin : '07:00'}"></label><label>Rückfahrt<input type="time" id="oZur" value="${st ? st.zurueck : '16:00'}"></label></div>
 ${knopf('strecke', 'Strecke speichern', 'leer')}
-<label>Vorschlagen ab (°C zur Hinfahrt)<input type="number" data-a="temp" value="${S.minTemp}"></label></div>`;
+<label>Vorschlagen ab (°C zur Hinfahrt)<input type="number" data-a="temp" value="${S.minTemp}"></label></details>`;
   if (!st) out += '<div class="s">Für die Wettervorschau bitte zuerst die Strecke speichern.</div>';
   else if (!wetter) { out += `<div class="s">${wetterFehler || 'Wetter wird geladen …'}</div>`; if (!wetterFehler) ladeWetter(); }
   for (let i = 0; i < 7; i++) {
@@ -257,7 +282,7 @@ function kurve() {
 }
 function ansichtGewicht() {
   const w = S.wiegen;
-  let out = `<div class="k"><div class="r"><label>Startgewicht (kg)<input inputmode="decimal" data-a="start" value="${S.start ?? ''}"></label><label>Ziel bis Jahresende (kg)<input inputmode="decimal" data-a="ziel" value="${S.ziel ?? ''}"></label></div></div>`;
+  let out = `<div class="k"><div class="r"><label class="f">Start (kg)<input inputmode="decimal" enterkeyhint="next" data-a="start" value="${S.start ?? ''}"></label><label class="f">Ziel (kg)<input inputmode="decimal" enterkeyhint="done" data-a="ziel" value="${S.ziel ?? ''}"></label></div></div>`;
   if (w !== 'o') out += `<div class="k"><h2>Trend</h2>${kurve()}</div><div class="k"><label>${w === 'w' ? 'Heute wiegen (einmal pro Woche)' : 'Heute wiegen (einmal im Monat)'}<input inputmode="decimal" id="kg"></label>${knopf('wiegen', 'Eintragen')}</div>`;
   out += `<div class="r">${[['w', 'Wöchentlich'], ['m', 'Monatlich'], ['o', 'Aus']].map(([k, n]) => knopf('rhythmus', n, 'f ' + (w === k ? '' : 'leer'), k)).join('')}</div>`;
   return ['Gewicht', 'Nebenwert · zählt nicht zur Serie', out];
@@ -278,9 +303,9 @@ function ansichtVerlauf() {
   const url = S.urlaub.filter(u => u.bis >= heute()).map(u => `<div class="zeile"><span>${kurz(u.von)} bis ${kurz(u.bis)}</span></div>`).join('');
   return ['Verlauf', 'Was zählt, ist bestätigt', `<div class="k rot"><div class="z">${serie()}</div><div>Wochen in Folge mit erreichtem Studio-Ziel</div></div>
 <div class="k"><h2>Letzte Wochen</h2>${zeilen || '<div class="s">Noch keine abgeschlossene Woche.</div>'}</div>
-<div class="k"><h2>Urlaub vorher eintragen</h2><div class="r"><label>Von<input type="date" id="uVon" min="${morgen}"></label><label>Bis<input type="date" id="uBis" min="${morgen}"></label></div>${knopf('urlaub', 'Urlaub speichern', 'leer')}${url}</div>
+<div class="k"><h2>Urlaub vorher eintragen</h2><div class="r"><label class="f">Von<input type="date" data-a="uVon" id="uVon" min="${morgen}"></label><label class="f">Bis<input type="date" id="uBis" min="${morgen}"></label></div>${knopf('urlaub', 'Urlaub speichern', 'leer')}${url}</div>
 ${knopf('teilen', 'Wochenrückblick teilen')}
-<div class="k"><h2>Einstellungen</h2>${knopf('seite', 'Plan ändern', 'leer', 'plan')}${knopf('studio', 'Studio-Standort neu speichern', 'leer')}${knopf('export', 'Sicherung herunterladen', 'leer')}<label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label></div>`];
+<details class="k"><summary>Sicherheit und Einstellungen</summary>${faceIdMoeglich() ? knopf('faceIdEin', tresor.bio ? 'Face ID neu einrichten' : 'Face ID einrichten', tresor.bio ? 'leer' : '') : ''}${knopf('sperre', 'Jetzt sperren', 'leer')}${knopf('seite', 'Plan ändern', 'leer', 'plan')}${knopf('studio', 'Studio-Standort neu speichern', 'leer')}${knopf('export', 'Sicherung herunterladen', 'leer')}<label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label><div class="s">Die Sicherung ist mit deinem Passwort verschlüsselt.</div></details>`];
 }
 
 /* ---------- Aktionen ---------- */
@@ -289,9 +314,10 @@ const AKTION = {
   seite: a => { seite = a; wetterFehler = ''; scrollTo(0, 0); },
   planSpeichern: () => {
     const v = id => $(id).value;
-    if (['pStart', 'pZeit', 'pTag1', 'pTag2', 'pFix'].some(id => v(id) === '')) return melde('Bitte alle Felder ausfüllen.');
-    if (v('pTag1') === v('pTag2')) return melde('Die beiden Tage müssen verschieden sein.');
-    const neu = { start: v('pStart'), zeit: v('pZeit').slice(0, 5), tag1: +v('pTag1'), tag2: +v('pTag2'), fixAb: v('pFix') };
+    const tag = n => { const el = document.querySelector(`input[name=${n}]:checked`); return el ? el.value : ''; };
+    if (['pStart', 'pZeit', 'pFix'].some(id => v(id) === '') || tag('pTag1') === '' || tag('pTag2') === '') return melde('Bitte alle Felder ausfüllen.');
+    if (tag('pTag1') === tag('pTag2')) return melde('Die beiden Tage müssen verschieden sein.');
+    const neu = { start: v('pStart'), zeit: v('pZeit').slice(0, 5), tag1: +tag('pTag1'), tag2: +tag('pTag2'), fixAb: v('pFix') };
     // Laufende und vergangene Wochen behalten ihre bisherigen Tage.
     if (S.plan) for (let mo = ersteWoche(); mo <= montag(heute()); mo = plus(mo, 7)) S.wochen[mo] = slots(mo);
     S.plan = neu; seite = 'woche';
@@ -315,8 +341,9 @@ const AKTION = {
     const mo = montag(alt), t = slots(mo);
     if (!neu || neu < heute() || montag(neu) !== mo || t.includes(neu)) return;
     S.wochen[mo] = t.map(x => x === alt ? neu : x);
+    weiter = `input[data-a="zeit"][data-arg="${neu}"]`;
   },
-  radPlan: t => { if (S.rad[t]) delete S.rad[t]; else S.rad[t] = 'geplant'; },
+  radPlan: t => { if (S.rad[t]) delete S.rad[t]; else { S.rad[t] = 'geplant'; weiter = `input[data-a="radZeit"][data-arg="${t}"]`; } },
   kalender: a => { const [art, t] = a.split('|'); kalenderDatei(art, t); },
   zeit: (t, v) => { if (v) S.zeiten[t] = v; },
   radZeit: (t, v) => { if (v) S.radZeit[t] = v; },
@@ -327,14 +354,12 @@ const AKTION = {
     S.strecke = { von: await findeOrt(a), nach: await findeOrt(b), hin, zurueck };
     wetter = null; wetterFehler = ''; melde('Strecke gespeichert. Bitte Ortsnamen kurz prüfen.');
   },
-  krank: () => {
-    const h = heute(), bis = $('kBis').value;
-    if (!bis || bis < h) return melde('Bitte wählen, bis wann du pausierst.');
-    const laufend = S.krank.find(u => u.bis >= h);
-    if (laufend) laufend.bis = bis; else S.krank.push({ von: h, bis });
-    if (S.offen && S.offen.tag === h) S.offen = null;
-    melde('Gute Besserung. Die Pause ist eingetragen.');
-  },
+  krankTage: n => krankMelden(plus(heute(), n - 1)),
+  krankBis: (_, v) => krankMelden(v),
+  uVon: (_, v) => { const bis = $('uBis'); bis.min = v; if (!bis.value || bis.value < v) bis.value = v; bis.focus(); },
+  faceIdEin: async () => { await faceIdEinrichten(); melde('Face ID ist eingerichtet.'); },
+  faceId: async () => entsperrt(await mitFaceId()),
+  sperre: () => abschliessen(),
   // Bereits vergangene Krankheitstage bleiben bestehen.
   fit: () => {
     const h = heute();
@@ -362,27 +387,73 @@ const AKTION = {
     try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); melde('Rückblick kopiert.'); } }
     catch { /* abgebrochen */ }
   },
-  export: () => {
+  export: async () => {
+    await speichern();
+    const { bio, ...ohne } = tresor;
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' }));
-    a.download = `training-sicherung-${heute()}.json`; a.click(); URL.revokeObjectURL(a.href);
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(ohne)], { type: 'application/json' }));
+    a.download = `training-sicherung-${heute()}.json`; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   },
   import: async (_, __, el) => {
-    try {
-      const neu = sauber(JSON.parse(await el.files[0].text()));
-      if (!neu.plan) throw new Error();
-      if (confirm('Alle Einträge durch die Sicherung ersetzen?')) { S = neu; wetter = null; }
-    } catch { melde('Diese Datei ist keine gültige Sicherung.'); }
+    let neu;
+    try { neu = JSON.parse(await el.files[0].text()); } catch { return melde('Diese Datei ist keine gültige Sicherung.'); }
+    if (!istTresor(neu)) return melde('Diese Datei ist keine gültige Sicherung.');
+    if (tresorLesen() && !confirm('Alle Einträge durch die Sicherung ersetzen?')) return;
+    localStorage.setItem(TRESOR, JSON.stringify(neu));
+    abschliessen(); melde('Sicherung geladen. Bitte mit ihrem Passwort entsperren.');
   }
 };
+function krankMelden(bis) {
+  const h = heute();
+  if (!bis || bis < h) return melde('Bitte wählen, bis wann du pausierst.');
+  const laufend = S.krank.find(u => u.bis >= h);
+  if (laufend) laufend.bis = bis; else S.krank.push({ von: h, bis });
+  if (S.offen && S.offen.tag === h) S.offen = null;
+  melde('Gute Besserung. Die Pause ist eingetragen.');
+}
+// Diese Eingaben speichern, ohne neu zu zeichnen, damit die iOS-Auswahlräder offen bleiben.
+const OHNE_ZEICHNEN = ['zeit', 'radZeit', 'uVon', 'kalender', 'export'];
 async function fuehreAus(el) {
-  try { await AKTION[el.dataset.a](el.dataset.arg, el.value, el); speichern(); }
-  catch (e) { melde(e.message); }
-  zeichne();
+  const name = el.dataset.a;
+  if (!S && !['faceId', 'import'].includes(name)) return;
+  try { await AKTION[name](el.dataset.arg, el.value, el); await speichern(); }
+  catch (e) { melde(e.name === 'NotAllowedError' ? 'Face ID abgebrochen. Tippe noch einmal.' : e.message); }
+  if (!OHNE_ZEICHNEN.includes(name)) zeichne();
 }
 document.addEventListener('click', e => { const b = e.target.closest('button[data-a]'); if (b) fuehreAus(b); });
 document.addEventListener('change', e => { if (e.target.dataset.a) fuehreAus(e.target); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !['INPUT', 'SELECT'].includes(document.activeElement.tagName)) zeichne(); });
+document.addEventListener('submit', async e => {
+  e.preventDefault();
+  const form = e.target.id, pw = $('pw').value, knopfEl = e.target.querySelector('button');
+  if (form === 'fNeu' && pw.length < 8) return melde('Mindestens 8 Zeichen.');
+  if (form === 'fNeu' && pw !== $('pw2').value) return melde('Die Passwörter sind verschieden.');
+  knopfEl.disabled = true;
+  try {
+    if (form === 'fNeu') {
+      // Bisher unverschlüsselte Einträge übernehmen und danach löschen.
+      const daten = sauber(klartext());
+      await neuerTresor(pw, daten); localStorage.removeItem(KEY); entsperrt(daten); seite = 'verlauf';
+      zeichne(); if (S.plan && faceIdMoeglich()) { document.querySelector('details.k:last-of-type').open = true; melde('Jetzt Face ID einrichten.'); }
+      return;
+    }
+    entsperrt(await mitPasswort(pw)); zeichne();
+  } catch { melde(form === 'fAuf' ? 'Falsches Passwort.' : 'Speichern nicht möglich.'); knopfEl.disabled = false; }
+});
+// Enter springt zum nächsten Feld.
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+  const felder = [...document.querySelectorAll('main input:not([type=file]):not([type=radio]):not([type=number])')];
+  const n = felder[felder.indexOf(e.target) + 1];
+  if (e.target.enterKeyHint === 'next' && n) { e.preventDefault(); n.focus(); }
+  else if (e.target.enterKeyHint === 'done') e.target.blur();
+});
+// Im App-Umschalter nichts zeigen und nach einer Minute im Hintergrund sperren.
+document.addEventListener('visibilitychange', () => {
+  document.body.classList.toggle('verdeckt', document.hidden);
+  if (document.hidden) { verborgen = Date.now(); return; }
+  if (S && Date.now() - verborgen > 60000) abschliessen();
+});
 zeichne();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();

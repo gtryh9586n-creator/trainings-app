@@ -20,10 +20,39 @@ button.leer,.btn{background:#111113;border:1px solid #38363B;color:#F4F1EF}
 input,select{width:100%;background:#111113;border:1px solid #38363B;color:#F4F1EF;color-scheme:dark;font-weight:400;font-size:16px}
 label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#A8A5A3}
 .zeile{display:flex;justify-content:space-between;padding-top:8px;border-top:1px solid #38363B}
-#meldung{position:fixed;left:20px;right:20px;bottom:calc(92px + env(safe-area-inset-bottom));max-width:440px;margin:auto;background:#F4F1EF;color:#111113;border-radius:10px;padding:12px 14px}
+#meldung{position:fixed;left:20px;right:20px;top:calc(12px + env(safe-area-inset-top));z-index:2;max-width:440px;margin:auto;background:#F4F1EF;color:#111113;border-radius:10px;padding:12px 14px}
 #meldung:empty{display:none}
 nav{position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:auto;display:grid;grid-template-columns:repeat(4,1fr);background:#1C1C20;border-top:1px solid #38363B;padding:8px 0 calc(12px + env(safe-area-inset-bottom))}
 nav button{background:none;color:#A8A5A3;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;min-height:48px;padding:0}
 nav button[aria-current]{color:#FF7B7F}
 svg{flex:none}
 .r>button.f{padding:0 4px}
+/* Datums- und Zeitfelder laufen auf iOS sonst aus der Karte */
+input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;height:44px;line-height:42px;text-align:left}
+input::-webkit-date-and-time-value{text-align:left}
+.r{flex-wrap:wrap}
+.r>.f{flex:1 1 120px}
+.r>button.f{flex-basis:80px}
+.r>input.f{flex-basis:100px}
+form{margin:0}
+details.k{display:block}
+details>*+*{margin-top:8px}
+summary{min-height:44px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;font-weight:600;color:#F4F1EF;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";color:#FF7B7F;font-size:22px}
+details[open]>summary::after{content:"\2212"}
+details.k>button,details.k>.btn{width:100%}
+fieldset{border:0;margin:0;padding:0;min-width:0}
+legend{font-size:13px;color:#A8A5A3;padding:0 0 4px}
+.tage{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.tag{position:relative}
+.tag input{position:absolute;opacity:0;inset:0;margin:0}
+.tag span{display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid #38363B;border-radius:10px;color:#F4F1EF;font-size:14px}
+.tag input:checked+span{background:#A31621;border-color:#A31621}
+.tag input:focus-visible+span{outline:2px solid #FF7B7F}
+body.verdeckt header,body.verdeckt main,body.verdeckt nav{visibility:hidden}
+button:disabled{opacity:.6}
+nav[hidden]{display:none}
+.r>input.f{flex-basis:140px}
+.r>button.f.leer{white-space:nowrap}
+.r>div:first-child:not(:only-child){flex:1 1 0;min-width:0}
