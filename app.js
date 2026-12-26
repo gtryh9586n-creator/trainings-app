@@ -2,7 +2,7 @@
 // Persönliche Angaben liegen verschlüsselt im Browser (localStorage) und als Sicherung in trainings-app-daten (sicherung.js).
 const KEY = 'waechter-training-v1';
 const RADIUS = 150, MIN_MINUTEN = 30;
-const STAND = 'Version 11';
+const STAND = 'Version 12';
 const TAGE = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 
 /* ---------- Datum (lokal, als JJJJ-MM-TT) ---------- */
@@ -152,6 +152,8 @@ function zeichneSperre() {
 }
 function entsperrt(daten) {
   S = sauber(daten); gespeichertIst(S); seite = 'woche';
+  // Lief die Sicherung bisher über den Schlüssel der Rezept-App, bleibt sie verbunden.
+  if (!S.sichKey && S.rezKey && merker().sha && !wartKey) { S.sichKey = S.rezKey; speichern(); }
   if (wartKey && wartKey !== sichKey()) { S.sichKey = wartKey; speichern(); }
   wartKey = '';
   sendeRadtage(); sichPlanen(300);
@@ -187,14 +189,14 @@ async function sendeRadtage() {
     if (S) { S.radGesendet = text; await speichern(); }
   } catch (e) {
     rezStand = e.status === 401 ? 'Der GitHub-Schlüssel ist abgelaufen.' : 'Übertragung an die Rezept-App hat nicht geklappt. Neuer Versuch bei der nächsten Änderung.';
-    if (S && e.status === 401) SCHLUESSEL.abgelaufen(neuerSchluessel());
+    if (S && e.status === 401) SCHLUESSEL.abgelaufen({ ...neuerRezSchluessel(), titel: 'Dein Schlüssel für die Rezept-App ist abgelaufen' });
   }
   rezLaeuft = false;
   if (ok) sendeRadtage(); // falls sich währenddessen etwas geändert hat
 }
 function rezeptKarte() {
   return `<details class="k"${S.rezKey ? '' : ' open'}><summary>Rezept-App</summary>${S.rezKey
-    ? `<div class="s">${rezStand || 'Verbunden. Deine Radtage werden automatisch übertragen.'}</div>${knopf('keyTauschen', 'GitHub-Schlüssel tauschen', 'leer')}${knopf('rezTrennen', 'Verbindung trennen', 'leer')}`
+    ? `<div class="s">${rezStand || 'Verbunden. Deine Radtage werden automatisch übertragen.'}</div>${knopf('rezTauschen', 'GitHub-Schlüssel tauschen', 'leer')}${knopf('rezTrennen', 'Verbindung trennen', 'leer')}`
     : `<div class="s">Füge denselben GitHub-Schlüssel wie in der Rezept-App ein. Er wird mit deinen Trainingsdaten verschlüsselt.</div><label>GitHub-Schlüssel<input id="rezKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>${knopf('rezVerbinden', 'Verbinden', '')}`}</details>`;
 }
 async function gesichtAuf(leise) {
@@ -464,7 +466,7 @@ const AKTION = {
     try { await githubPlan(key); } catch { return melde('Der Schlüssel hat keinen Zugriff auf rezepte-daten.'); }
     S.rezKey = key; S.radGesendet = null; melde('Mit der Rezept-App verbunden.');
   },
-  rezTrennen: () => { if (!S.sichKey && merker().sha) S.sichKey = S.rezKey; S.rezKey = ''; S.radGesendet = null; },
+  rezTrennen: () => { S.rezKey = ''; S.radGesendet = null; },
   temp: (_, v) => { if (v !== '' && isFinite(+v)) S.minTemp = +v; },
   start: (_, v) => { S.start = zahlAus(v); },
   ziel: (_, v) => { S.ziel = zahlAus(v); },
@@ -511,7 +513,7 @@ function krankMelden(bis) {
   melde('Gute Besserung. Die Pause ist eingetragen.');
 }
 // Diese Eingaben speichern, ohne neu zu zeichnen, damit die iOS-Auswahlräder offen bleiben.
-const OHNE_ZEICHNEN = ['keyTauschen', 'zeit', 'radZeit', 'uVon', 'kalender', 'export'];
+const OHNE_ZEICHNEN = ['keyTauschen', 'rezTauschen', 'zeit', 'radZeit', 'uVon', 'kalender', 'export'];
 Object.assign(AKTION, UEBUNG_AKTION, SICH_AKTION);
 async function fuehreAus(el) {
   const name = el.dataset.a;
