@@ -2,7 +2,7 @@
 // Alle persönlichen Angaben bleiben im Browser dieses Geräts (localStorage).
 const KEY = 'waechter-training-v1';
 const RADIUS = 150, MIN_MINUTEN = 30;
-const STAND = 'Version 6';
+const STAND = 'Version 7';
 const TAGE = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 
 /* ---------- Datum (lokal, als JJJJ-MM-TT) ---------- */
@@ -21,7 +21,7 @@ function kw(s) {
 
 /* ---------- Speicher ---------- */
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
-const leer = () => ({ plan: null, studio: null, wochen: {}, da: {}, offen: null, urlaub: [], rad: {}, gewicht: [], krank: [], zeiten: {}, radZeit: {}, strecke: null, buero: [], uebungen: [], satz: {}, start: null, ziel: null, wiegen: 'w', minTemp: 15 });
+const leer = () => ({ plan: null, studio: null, wochen: {}, da: {}, offen: null, urlaub: [], rad: {}, gewicht: [], krank: [], zeiten: {}, radZeit: {}, strecke: null, buero: [], rezKey: '', radGesendet: null, uebungen: [], satz: {}, start: null, ziel: null, wiegen: 'w', minTemp: 15 });
 // Prüft auch importierte Sicherungen, damit nur erwartete Werte übernommen werden.
 function sauber(roh) {
   const s = leer(), r = roh && typeof roh === 'object' ? roh : {};
@@ -45,6 +45,8 @@ function sauber(roh) {
   if (st && ort(st.von) && ort(st.nach) && zeit(st.hin) && zeit(st.zurueck)) s.strecke = { von: ort(st.von), nach: ort(st.nach), hin: st.hin, zurueck: st.zurueck };
   s.buero = [...new Set(Array.isArray(r.buero) ? r.buero : [])].filter(n => Number.isInteger(n) && n >= 0 && n < 5);
   sauberUebungen(r, s);
+  if (typeof r.rezKey === 'string') s.rezKey = r.rezKey.slice(0, 200);
+  if (typeof r.radGesendet === 'string') s.radGesendet = r.radGesendet;
   s.start = zahl(r.start); s.ziel = zahl(r.ziel);
   if (['w', 'm', 'o'].includes(r.wiegen)) s.wiegen = r.wiegen;
   if (zahl(r.minTemp) !== null) s.minTemp = r.minTemp;
@@ -147,7 +149,45 @@ function zeichneSperre() {
     ? `${tresor.bio && faceIdMoeglich() ? knopf('faceId', 'Mit Face ID entsperren', 'hell') : ''}<form class="k" id="fAuf">${nutzer}${feld('pw', 'Passwort', 'current-password', 'go')}<button type="submit">Entsperren</button></form>`
     : `<form class="k" id="fNeu">${nutzer}<div class="s">Deine Einträge werden mit diesem Passwort verschlüsselt. Face ID richtest du danach ein.</div>${feld('pw', 'Neues Passwort, mindestens 8 Zeichen', 'new-password', 'next')}${feld('pw2', 'Passwort wiederholen', 'new-password', 'go')}<div class="s">Vergisst du es und Face ID geht nicht, sind die Daten verloren. Speichere es im Passwort-Manager.</div><button type="submit">Passwort festlegen</button></form><label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label>`;
 }
-function entsperrt(daten) { S = sauber(daten); seite = 'woche'; }
+function entsperrt(daten) { S = sauber(daten); seite = 'woche'; sendeRadtage(); }
+
+/* ---------- Radtage an die Rezept-App ---------- */
+// Übertragen werden nur die Daten der Radtage ab heute, in das private Repository rezepte-daten.
+const REZ_API = 'https://api.github.com/repos/gtryh9586n-creator/rezepte-daten/contents/plan.json';
+let rezStand = '', rezLaeuft = false;
+const radTage = () => Object.keys(S.rad).filter(t => t >= heute() && !frei_(t)).sort();
+async function githubPlan(key, neu) {
+  const kopf = { Authorization: `Bearer ${key}`, Accept: 'application/vnd.github+json' };
+  for (let versuch = 0; ; versuch++) {
+    const a = await fetch(REZ_API, { headers: kopf, cache: 'no-store' });
+    if (!a.ok) throw new Error(a.status);
+    const j = await a.json();
+    const plan = JSON.parse(new TextDecoder().decode(ab64(j.content.replace(/\s/g, ''))));
+    if (!neu) return;
+    plan.radApp = neu;
+    const p = await fetch(REZ_API, { method: 'PUT', headers: kopf, body: JSON.stringify({ message: 'Fitness-App: Radtage', sha: j.sha, content: b64(new TextEncoder().encode(JSON.stringify(plan, null, 1))) }) });
+    if (p.ok) return;
+    if (![409, 422].includes(p.status) || versuch >= 3) throw new Error(p.status);
+  }
+}
+async function sendeRadtage() {
+  if (!S || !S.rezKey || rezLaeuft) return;
+  const tage = radTage(), text = JSON.stringify(tage);
+  if (text === S.radGesendet) return;
+  rezLaeuft = true;
+  let ok = false;
+  try {
+    await githubPlan(S.rezKey, tage); ok = true; rezStand = '';
+    if (S) { S.radGesendet = text; await speichern(); }
+  } catch { rezStand = 'Übertragung an die Rezept-App hat nicht geklappt. Neuer Versuch bei der nächsten Änderung.'; }
+  rezLaeuft = false;
+  if (ok) sendeRadtage(); // falls sich währenddessen etwas geändert hat
+}
+function rezeptKarte() {
+  return `<details class="k"${S.rezKey ? '' : ' open'}><summary>Rezept-App</summary>${S.rezKey
+    ? `<div class="s">${rezStand || 'Verbunden. Deine Radtage werden automatisch übertragen.'}</div>${knopf('rezTrennen', 'Verbindung trennen', 'leer')}`
+    : `<div class="s">Füge denselben GitHub-Schlüssel wie in der Rezept-App ein. Er wird mit deinen Trainingsdaten verschlüsselt.</div><label>GitHub-Schlüssel<input id="rezKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>${knopf('rezVerbinden', 'Verbinden', '')}`}</details>`;
+}
 function abschliessen() { if (neueVersion) return location.reload(); S = null; sperren(); wetter = null; $('meldung').textContent = ''; zeichne(); }
 
 function ansichtPlan() {
@@ -233,6 +273,7 @@ ${knopf('strecke', 'Strecke speichern', 'leer')}
     if (i === 0 && stand !== 'gefahren' && !istKrank(t)) mehr += knopf('radDa', 'Heute gefahren', 'hell');
     out += `<div class="k"><div class="r"><div><b>${i === 0 ? 'Heute' : lang(t)}</b><div class="s">${info}${zusatz}</div></div>${k}</div>${mehr}</div>`;
   }
+  out += rezeptKarte();
   out += '<div class="s">Wetter und Ortssuche: Open-Meteo.com. Abgefragt werden deine Ortseingaben und deren auf etwa 10 km gerundete Lage.</div>';
   return ['Mit dem Rad', 'Die nächsten sieben Tage', out];
 }
@@ -401,6 +442,13 @@ const AKTION = {
     melde('Schön, dass du wieder fit bist.');
   },
   radDa: () => { S.rad[heute()] = 'gefahren'; },
+  rezVerbinden: async () => {
+    const key = $('rezKey').value.trim();
+    if (!key) return melde('Bitte den Schlüssel einfügen.');
+    try { await githubPlan(key); } catch { return melde('Der Schlüssel hat keinen Zugriff auf rezepte-daten.'); }
+    S.rezKey = key; S.radGesendet = null; melde('Mit der Rezept-App verbunden.');
+  },
+  rezTrennen: () => { S.rezKey = ''; S.radGesendet = null; },
   temp: (_, v) => { if (v !== '' && isFinite(+v)) S.minTemp = +v; },
   start: (_, v) => { S.start = zahlAus(v); },
   ziel: (_, v) => { S.ziel = zahlAus(v); },
@@ -452,7 +500,7 @@ Object.assign(AKTION, UEBUNG_AKTION);
 async function fuehreAus(el) {
   const name = el.dataset.a;
   if (!S && !['faceId', 'import'].includes(name)) return;
-  try { await AKTION[name](el.dataset.arg, el.value, el); await speichern(); }
+  try { await AKTION[name](el.dataset.arg, el.value, el); await speichern(); sendeRadtage(); }
   catch (e) { melde(e.name === 'NotAllowedError' ? 'Face ID abgebrochen. Tippe noch einmal.' : e.message); }
   if (!OHNE_ZEICHNEN.includes(name)) zeichne();
 }
