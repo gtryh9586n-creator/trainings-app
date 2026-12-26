@@ -2,7 +2,7 @@
 // Persönliche Angaben liegen verschlüsselt im Browser (localStorage) und als Sicherung in trainings-app-daten (sicherung.js).
 const KEY = 'waechter-training-v1';
 const RADIUS = 150, MIN_MINUTEN = 30;
-const STAND = 'Version 12';
+const STAND = 'Version 13';
 const TAGE = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 
 /* ---------- Datum (lokal, als JJJJ-MM-TT) ---------- */
@@ -133,21 +133,22 @@ const knopf = (akt, text, klasse = '', arg = '') => `<button class="${klasse}" d
 function zeichne() {
   if (!S) return zeichneSperre();
   $('nav').innerHTML = S.plan ? Object.keys(NAMEN).map(k => `<button data-a="seite" data-arg="${k}" ${k === seite ? 'aria-current="page"' : ''}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${ICON[k]}</svg>${NAMEN[k]}</button>`).join('') : '';
-  $('nav').hidden = !S.plan;
-  const [titel, unter, html] = !S.plan || seite === 'plan' ? ansichtPlan() : { woche: ansichtWoche, uebungen: ansichtUebungen, rad: ansichtRad, gewicht: ansichtGewicht, verlauf: ansichtVerlauf }[seite]();
+  $('nav').hidden = !S.plan; $('gear').hidden = !S.plan;
+  if (seite === 'einstellungen' || seite === 'plan') $('gear').setAttribute('aria-current', 'page'); else $('gear').removeAttribute('aria-current');
+  const [titel, unter, html] = !S.plan || seite === 'plan' ? ansichtPlan() : { woche: ansichtWoche, uebungen: ansichtUebungen, rad: ansichtRad, gewicht: ansichtGewicht, verlauf: ansichtVerlauf, einstellungen: ansichtEinstellungen }[seite]();
   $('titel').textContent = titel; $('unter').textContent = unter; $('main').innerHTML = html;
-  if (weiter) { const el = document.querySelector(weiter); weiter = ''; if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); } }
+  if (weiter) { const el = document.querySelector(weiter); weiter = ''; if (el) { const zu = el.closest('details'); if (zu) zu.open = true; el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); } }
 }
 
 function zeichneSperre() {
   tresorLesen();
-  $('nav').innerHTML = ''; $('nav').hidden = true;
+  $('nav').innerHTML = ''; $('nav').hidden = true; $('gear').hidden = true;
   $('titel').textContent = 'Wächter Training';
   $('unter').textContent = tresor ? 'Gesperrt' : 'Schütze deine Daten';
   const feld = (id, text, ac, hint) => `<label>${text}<input type="password" id="${id}" autocomplete="${ac}" enterkeyhint="${hint}" required></label>`;
   const nutzer = '<input class="versteckt" type="text" autocomplete="username" value="training" readonly tabindex="-1" aria-hidden="true">';
   $('main').innerHTML = tresor
-    ? `${mitGesicht() ? knopf('faceId', 'Mit Face ID entsperren', 'hell') : ''}<form class="k" id="fAuf">${nutzer}${feld('pw', 'Passwort', 'current-password', 'go')}<button type="submit">Entsperren</button></form>`
+    ? `${mitGesicht() ? knopf('faceId', 'Mit Face ID entsperren') : ''}<form class="k" id="fAuf">${nutzer}${feld('pw', 'Passwort', 'current-password', 'go')}<button type="submit" class="${mitGesicht() ? 'leer' : ''}">Entsperren</button></form>`
     : `<form class="k" id="fNeu">${nutzer}<div class="s">Deine Einträge werden mit diesem Passwort verschlüsselt. Face ID schaltest du danach ein.</div>${feld('pw', 'Neues Passwort, mindestens 8 Zeichen', 'new-password', 'next')}${feld('pw2', 'Passwort wiederholen', 'new-password', 'go')}<div class="s">Vergisst du es und Face ID geht nicht, sind die Daten verloren. Speichere es im Passwort-Manager.</div><button type="submit">Passwort festlegen</button></form><label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label>${sichNeuKarte()}`;
 }
 function entsperrt(daten) {
@@ -222,21 +223,23 @@ ${tage('pTag2', 'Zweiter Tag', p.tag2)}
 ${knopf('planSpeichern', 'Plan speichern')}</div>`];
 }
 
+const kopfzahl = (gross, klein, ist, soll) => `<div class="top"><div class="z">${gross}</div><div class="s">${klein}</div>${soll ? `<progress max="${soll}" value="${Math.min(ist, soll)}" aria-label="${ist} von ${soll}"></progress>` : ''}</div>`;
 function ansichtWoche() {
   const h = heute(), mo = montag(h < S.plan.start ? S.plan.start : h), w = woche(mo);
-  let out = sichFrage() + `<div class="k"><div class="r"><div><div class="z">${w.ist} von ${w.soll}</div><div class="s">Studio bestätigt</div></div><div class="s">Serie<br><b>${serie()} ${serie() === 1 ? 'Woche' : 'Wochen'}</b></div></div></div>`;
+  let out = sichFrage() + kopfzahl(w.soll ? `${w.ist} von ${w.soll} Trainings` : 'Diese Woche ist Pause', `${serie()} ${serie() === 1 ? 'Woche' : 'Wochen'} in Folge geschafft`, w.ist, w.soll);
   if (!S.studio) out += `<div class="k warn"><h2>Studio speichern</h2><div class="s">Einmal tippen, während du im Studio bist. Ohne Standort gibt es kein Einchecken.</div>${knopf('studio', 'Dieses Studio speichern')}</div>`;
   const offenHeute = S.offen && S.offen.tag === h;
   const studioHeute = !S.da[h] && h >= S.plan.start && (offenHeute || w.geplant.includes(h)) && !frei_(h);
   if (studioHeute) {
-    out += `<div class="k rot"><div class="s">Heute · ${lang(h)}</div><h2>Studio um ${zeitFuer(h)}</h2>`;
+    out += `<div class="k"><div class="s">Heute · ${lang(h)}</div><h2>Studio um ${zeitFuer(h)}</h2>`;
     if (offenHeute) {
       const ab = new Date(S.offen.seit + MIN_MINUTEN * 6e4).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-      out += `<div>Eingecheckt. Auschecken ab ${ab}.</div>${knopf('aus', 'Auschecken', 'hell')}`;
-    } else out += S.studio ? knopf('ein', 'Einchecken', 'hell') : '<div>Speichere zuerst dein Studio.</div>';
-    out += knopf('seite', 'Zum Trainingsplan', 'leer', 'uebungen') + knopf('kalender', 'In den Kalender', 'leer', 'studio|' + h) + '</div>';
+      out += `<div>Eingecheckt. Auschecken ab ${ab}.</div>${knopf('aus', 'Auschecken')}`;
+    } else out += S.studio ? knopf('ein', 'Einchecken') : '<div>Speichere zuerst dein Studio.</div>';
+    out += `<div class="r">${knopf('seite', 'Übungen', 'leer f', 'uebungen')}${knopf('kalender', 'In den Kalender', 'leer f', 'studio|' + h)}</div></div>`;
   }
   const fehlt = w.soll - w.ist;
+  let tage = '';
   w.geplant.slice().sort().forEach(t => {
     if (t === h && studioHeute) return;
     const status = S.da[t] ? 'Bestätigt' : istKrank(t) ? 'Krank' : imUrlaub(t) ? 'Urlaub' : t < h && t >= S.plan.start ? 'Verpasst' : t < S.plan.start ? 'Vor dem Start' : 'Geplant';
@@ -244,11 +247,12 @@ function ansichtWoche() {
     const darf = (status === 'Geplant' || status === 'Verpasst') && fehlt > 0 && frei;
     const ziele = w.tage.filter(x => x >= h && x >= S.plan.start && !w.geplant.includes(x) && !S.da[x] && !frei_(x));
     const wahl = `<select data-a="verschieben" data-arg="${t}" aria-label="Neuer Tag statt ${lang(t)}"><option value="">Tag wählen</option>${ziele.map(x => `<option value="${x}">${lang(x)}</option>`).join('')}</select>`;
-    out += `<div class="k ${status === 'Verpasst' ? 'warn' : ''}"><div class="r"><b>${lang(t)}</b><span class="s">${status}${status === 'Geplant' ? '' : ' · ' + zeitFuer(t)}</span></div>`;
-    if (status === 'Geplant') out += `<div class="r"><input class="f" type="time" data-a="zeit" data-arg="${t}" value="${zeitFuer(t)}" aria-label="Uhrzeit am ${lang(t)}">${knopf('kalender', 'In den Kalender', 'leer f', 'studio|' + t)}</div>`;
-    if (darf) out += status === 'Verpasst' ? `<label>Ersatztag wählen${wahl}</label>` : `<details><summary>Verschieben</summary>${wahl}</details>`;
-    out += '</div>';
+    const farbe = status === 'Bestätigt' ? 'gut' : status === 'Verpasst' ? 'gelb' : '';
+    const kopf = `<span><b>${lang(t)}</b><br><span class="s ${farbe}">${status === 'Bestätigt' ? '✓ ' : ''}${status} · <span data-uhr="${t}">${zeitFuer(t)}</span></span></span>`;
+    if (status === 'Geplant') tage += `<details><summary>${kopf}</summary><div class="r"><input class="f" type="time" data-a="zeit" data-arg="${t}" value="${zeitFuer(t)}" aria-label="Uhrzeit am ${lang(t)}">${knopf('kalender', 'In den Kalender', 'leer f', 'studio|' + t)}</div>${darf ? `<label>Verschieben auf${wahl}</label>` : ''}</details>`;
+    else tage += `<div>${kopf}${darf ? `<label>Ersatztag wählen${wahl}</label>` : ''}</div>`;
   });
+  if (tage) out += `<div class="list">${tage}</div>`;
   const moeglich = new Set(w.geplant.filter(t => t >= h && !S.da[t] && !frei_(t))).size;
   if (mo <= h && fehlt > 0 && moeglich < fehlt) out += `<div class="k warn"><b>Noch ${fehlt}× Studio offen.</b><div class="s">Wähle oben einen Ersatztag, solange die Woche läuft.</div></div>`;
   const krank = S.krank.find(u => u.bis >= h);
@@ -261,21 +265,22 @@ function ansichtWoche() {
   return [h < S.plan.start ? `Start am ${kurz(S.plan.start)}` : 'Diese Woche', `KW ${kw(mo)} · ${kurz(mo)} bis ${kurz(plus(mo, 6))}`, out];
 }
 
-function ansichtRad() {
-  const h = heute(), mo = montag(h), st = S.strecke;
-  const zahl = [...Array(7)].filter((_, i) => S.rad[plus(mo, i)] === 'gefahren').length;
-  let out = `<div class="k"><div class="z">${zahl} von 2</div><div class="s">Fahrten diese Woche · Bonus, kein Muss</div></div>
-<details class="k" ${st ? '' : 'open'}><summary>${st ? `${esc(st.von.name)} → ${esc(st.nach.name)}` : 'Deine Strecke'}</summary>
+const streckeKarte = () => { const st = S.strecke; return `<details class="k" ${st ? '' : 'open'}><summary>${st ? `${esc(st.von.name)} → ${esc(st.nach.name)}` : 'Deine Strecke'}</summary>
 <label>Start (Ort oder PLZ)<input id="oVon" enterkeyhint="next" value="${st ? esc(st.von.name.split(',')[0]) : ''}"></label>
 <label>Ziel (Ort oder PLZ)<input id="oNach" enterkeyhint="next" value="${st ? esc(st.nach.name.split(',')[0]) : ''}"></label>
 <div class="r"><label>Hinfahrt<input type="time" id="oHin" value="${st ? st.hin : '07:00'}"></label><label>Rückfahrt<input type="time" id="oZur" value="${st ? st.zurueck : '16:00'}"></label></div>
 ${knopf('strecke', 'Strecke speichern', 'leer')}
-<label>Vorschlagen ab (°C zur Hinfahrt)<input type="number" data-a="temp" value="${S.minTemp}"></label></details>`;
-  out += `<div class="k"><h2>Deine Bürotage</h2><div class="r">${[0, 1, 2, 3, 4].map(n => `<button class="f tagknopf ${S.buero.includes(n) ? '' : 'leer'}" data-a="buero" data-arg="${n}" aria-pressed="${S.buero.includes(n)}" aria-label="${TAGE[n]}">${TAGE[n].slice(0, 2)}</button>`).join('')}</div>${S.buero.length ? '' : '<div class="s">Tippe deine Bürotage an, dann zeigt die Liste nur diese.</div>'}</div>`;
+<label>Vorschlagen ab (°C zur Hinfahrt)<input type="number" data-a="temp" value="${S.minTemp}"></label></details>`; };
+function ansichtRad() {
+  const h = heute(), mo = montag(h), st = S.strecke;
+  const zahl = [...Array(7)].filter((_, i) => S.rad[plus(mo, i)] === 'gefahren').length;
+  let out = kopfzahl(`${zahl} von 2 Fahrten`, 'Bonus, kein Muss', zahl, 2) + (st ? '' : streckeKarte());
+  out += `<div class="k"><h2>Deine Bürotage</h2><div class="r">${[0, 1, 2, 3, 4].map(n => `<button class="f tagknopf ${S.buero.includes(n) ? 'hell' : 'leer'}" data-a="buero" data-arg="${n}" aria-pressed="${S.buero.includes(n)}" aria-label="${TAGE[n]}">${TAGE[n].slice(0, 2)}</button>`).join('')}</div>${S.buero.length ? '' : '<div class="s">Tippe deine Bürotage an, dann zeigt die Liste nur diese.</div>'}</div>`;
   const tausch = tauschTage();
   out += Object.values(tausch).filter((v, i, a) => a.indexOf(v) === i).map(v => `<div class="k warn"><b>Tausch-Tipp</b><div>${v}</div></div>`).join('');
   if (!st) out += '<div class="s">Für die Wettervorschau bitte zuerst die Strecke speichern.</div>';
   else if (!wetter) { out += `<div class="s">${wetterFehler || 'Wetter wird geladen …'}</div>`; if (!wetterFehler) ladeWetter(); }
+  let tage = '';
   for (let i = 0; i < 7; i++) {
     const t = plus(h, i), w = wetter && wetter[t], stand = S.rad[t];
     // Nur Bürotage zeigen, dazu heute, Geplantes und vorgeschlagene Tauschtage.
@@ -284,13 +289,13 @@ ${knopf('strecke', 'Strecke speichern', 'leer')}
     const da = w && w.temp !== null;
     const gut = da && w.temp >= S.minTemp && w.regen <= 30;
     const info = da ? `${Math.round(w.temp)} °C · Regenrisiko ${w.regen} %${gut ? ' · passt' : w.temp < S.minTemp ? ' · zu kalt' : ' · Regen möglich'}` : 'Keine Vorhersage';
-    const k = stand === 'gefahren' ? '<span class="s">Gefahren</span>' : istKrank(t) ? '<span class="s">Krank</span>' : knopf('radPlan', stand ? 'Geplant' : 'Einplanen', stand ? '' : 'leer', t);
+    const k = stand === 'gefahren' ? '<span class="s gut">✓ Gefahren</span>' : istKrank(t) ? '<span class="s">Krank</span>' : knopf('radPlan', stand ? 'Geplant' : 'Einplanen', stand ? 'hell' : 'leer', t);
     let mehr = '';
     if (stand === 'geplant' && !istKrank(t)) mehr += `<label>Abfahrt<input type="time" data-a="radZeit" data-arg="${t}" value="${S.radZeit[t] || (st ? st.hin : '07:00')}"></label>${knopf('kalender', 'In den Kalender', 'leer', 'rad|' + t)}`;
-    if (i === 0 && stand !== 'gefahren' && !istKrank(t)) mehr += knopf('radDa', 'Heute gefahren', 'hell');
-    out += `<div class="k"><div class="r"><div><b>${i === 0 ? 'Heute' : lang(t)}</b><div class="s">${info}${zusatz}</div></div>${k}</div>${mehr}</div>`;
+    if (i === 0 && stand !== 'gefahren' && !istKrank(t)) mehr += knopf('radDa', 'Heute gefahren', stand ? '' : 'leer');
+    tage += `<div><div class="r"><div><b>${i === 0 ? 'Heute' : lang(t)}</b><div class="s">${info}${zusatz}</div></div>${k}</div>${mehr}</div>`;
   }
-  out += rezeptKarte();
+  if (tage) out += `<div class="list">${tage}</div>`;
   out += '<div class="s">Wetter und Ortssuche: Open-Meteo.com. Abgefragt werden deine Ortseingaben und deren auf etwa 10 km gerundete Lage.</div>';
   return ['Mit dem Rad', 'Die nächsten sieben Tage', out];
 }
@@ -369,13 +374,14 @@ function kurve() {
   const min = Math.min(...alle) - 1, max = Math.max(...alle) + 1;
   const t0 = datum(g[0].tag), span = (datum(g[g.length - 1].tag) - t0) || 1;
   const x = p => 6 + (datum(p.tag) - t0) / span * 306, y = v => 8 + (max - v) / (max - min) * 124;
-  return `<svg width="100%" viewBox="0 0 318 140" role="img" aria-label="Gewichtstrend, zuletzt ${trend[trend.length - 1].toFixed(1)} Kilogramm im Schnitt">${S.ziel !== null ? `<path d="M0 ${y(S.ziel)}H318" stroke="#A8A5A3" stroke-width="2" stroke-dasharray="6 6"/>` : ''}${g.map(p => `<circle cx="${x(p)}" cy="${y(p.kg)}" r="3" fill="#A8A5A3"/>`).join('')}<polyline points="${g.map((p, i) => `${x(p)},${y(trend[i])}`).join(' ')}" fill="none" stroke="#E5484D" stroke-width="3"/></svg><div class="s">Rot: Schnitt der letzten 4 Wochen (zuletzt ${trend[trend.length - 1].toFixed(1).replace('.', ',')} kg) · gestrichelt: Ziel</div>`;
+  return `<svg width="100%" viewBox="0 0 318 140" role="img" aria-label="Gewichtstrend, zuletzt ${trend[trend.length - 1].toFixed(1)} Kilogramm im Schnitt">${S.ziel !== null ? `<path d="M0 ${y(S.ziel)}H318" stroke="#A8A5A3" stroke-width="2" stroke-dasharray="6 6"/>` : ''}${g.map(p => `<circle cx="${x(p)}" cy="${y(p.kg)}" r="3" fill="#A8A5A3"/>`).join('')}<polyline points="${g.map((p, i) => `${x(p)},${y(trend[i])}`).join(' ')}" fill="none" stroke="#5FB88A" stroke-width="3"/></svg><div class="s">Grün: Schnitt der letzten 4 Wochen (zuletzt ${trend[trend.length - 1].toFixed(1).replace('.', ',')} kg) · gestrichelt: Ziel</div>`;
 }
 function ansichtGewicht() {
   const w = S.wiegen;
-  let out = `<div class="k"><div class="r"><label class="f">Start (kg)<input inputmode="decimal" enterkeyhint="next" data-a="start" value="${S.start ?? ''}"></label><label class="f">Ziel (kg)<input inputmode="decimal" enterkeyhint="done" data-a="ziel" value="${S.ziel ?? ''}"></label></div></div>`;
+  let out = '';
   if (w !== 'o') out += `<div class="k"><h2>Trend</h2>${kurve()}</div><div class="k"><label>${w === 'w' ? 'Heute wiegen (einmal pro Woche)' : 'Heute wiegen (einmal im Monat)'}<input inputmode="decimal" id="kg"></label>${knopf('wiegen', 'Eintragen')}</div>`;
-  out += `<div class="r">${[['w', 'Wöchentlich'], ['m', 'Monatlich'], ['o', 'Aus']].map(([k, n]) => knopf('rhythmus', n, 'f ' + (w === k ? '' : 'leer'), k)).join('')}</div>`;
+  out += `<div class="k"><div class="r"><label class="f">Start (kg)<input inputmode="decimal" enterkeyhint="next" data-a="start" value="${S.start ?? ''}"></label><label class="f">Ziel (kg)<input inputmode="decimal" enterkeyhint="done" data-a="ziel" value="${S.ziel ?? ''}"></label></div></div>`;
+  out += `<div class="r">${[['w', 'Wöchentlich'], ['m', 'Monatlich'], ['o', 'Aus']].map(([k, n]) => knopf('rhythmus', n, 'f ' + (w === k ? 'hell' : 'leer'), k)).join('')}</div>`;
   return ['Gewicht', 'Nebenwert · zählt nicht zur Serie', out];
 }
 
@@ -388,20 +394,27 @@ function ansichtVerlauf() {
   let zeilen = '';
   for (let mo = plus(montag(heute()), -7), i = 0; mo >= ersteWoche() && i < 12; mo = plus(mo, -7), i++) {
     const w = woche(mo);
-    zeilen += `<div class="zeile"><span>KW ${kw(mo)}</span><span>${w.soll === 0 ? 'Pause' : `${w.ist} von ${w.soll}`}</span></div>`;
+    zeilen += `<div class="zeile"><span>KW ${kw(mo)}</span><span class="${w.soll && w.ist >= w.soll ? 'gut' : ''}">${w.soll && w.ist >= w.soll ? '✓ ' : ''}${w.soll === 0 ? 'Pause' : `${w.ist} von ${w.soll}`}</span></div>`;
   }
   const morgen = plus(heute(), 1);
   const url = S.urlaub.filter(u => u.bis >= heute()).map(u => `<div class="zeile"><span>${kurz(u.von)} bis ${kurz(u.bis)}</span></div>`).join('');
-  return ['Verlauf', 'Was zählt, ist bestätigt', `<div class="k rot"><div class="z">${serie()}</div><div>Wochen in Folge mit erreichtem Studio-Ziel</div></div>
+  return ['Verlauf', 'Was zählt, ist bestätigt', `${kopfzahl(`${serie()} ${serie() === 1 ? 'Woche' : 'Wochen'} in Folge`, 'Studio-Ziel erreicht')}
 <div class="k"><h2>Letzte Wochen</h2>${zeilen || '<div class="s">Noch keine abgeschlossene Woche.</div>'}</div>
 <div class="k"><h2>Urlaub vorher eintragen</h2><div class="r"><label class="f">Von<input type="date" data-a="uVon" id="uVon" min="${morgen}"></label><label class="f">Bis<input type="date" id="uBis" min="${morgen}"></label></div>${knopf('urlaub', 'Urlaub speichern', 'leer')}${url}</div>
-${knopf('teilen', 'Wochenrückblick teilen')}
+${knopf('teilen', 'Wochenrückblick teilen', 'leer')}`];
+}
+function ansichtEinstellungen() {
+  return ['Einstellungen', STAND, `<div class="k"><h2>Training</h2>${knopf('seite', 'Plan ändern', 'leer', 'plan')}${knopf('studio', 'Studio-Standort neu speichern', 'leer')}</div>
+${streckeKarte()}
 ${sichKarte()}
-<details class="k"><summary>Sicherheit und Einstellungen</summary>${GESICHT.moeglich() ? knopf('faceIdEin', mitGesicht() ? 'Face ID neu einrichten' : 'Face ID einrichten', mitGesicht() ? 'leer' : '') : ''}${knopf('sperre', 'Jetzt sperren', 'leer')}${knopf('seite', 'Plan ändern', 'leer', 'plan')}${knopf('studio', 'Studio-Standort neu speichern', 'leer')}${knopf('export', 'Sicherung herunterladen', 'leer')}<label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label><div class="s">Die Sicherung ist mit deinem Passwort verschlüsselt. ${STAND}</div></details>`];
+${rezeptKarte()}
+<details class="k"><summary>Sicherheit</summary>${GESICHT.moeglich() ? knopf('faceIdEin', mitGesicht() ? 'Face ID neu einrichten' : 'Face ID einrichten', 'leer') : ''}${knopf('sperre', 'Jetzt sperren', 'leer')}${knopf('export', 'Sicherung herunterladen', 'leer')}<label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label><div class="s">Die Sicherung ist mit deinem Passwort verschlüsselt. ${STAND}</div></details>`];
 }
 
 /* ---------- Aktionen ---------- */
 const zahlAus = v => { const n = Number(String(v).trim().replace(',', '.')); return String(v).trim() && isFinite(n) && n > 20 && n < 400 ? n : null; };
+// Zeitfelder zeichnen nicht neu, deshalb wird die angezeigte Uhrzeit hier nachgezogen.
+const uhrText = (k, v) => { const el = document.querySelector(`[data-uhr="${k}"]`); if (el) el.textContent = v; };
 const AKTION = {
   seite: a => { bearbeite = null; seite = a; wetterFehler = ''; scrollTo(0, 0); },
   planSpeichern: () => {
@@ -438,8 +451,8 @@ const AKTION = {
   radPlan: t => { if (S.rad[t]) delete S.rad[t]; else { S.rad[t] = 'geplant'; weiter = `input[data-a="radZeit"][data-arg="${t}"]`; } },
   buero: n => { n = +n; S.buero = S.buero.includes(n) ? S.buero.filter(x => x !== n) : [...S.buero, n]; },
   kalender: a => { const [art, t] = a.split('|'); kalenderDatei(art, t); },
-  zeit: (t, v) => { if (v) S.zeiten[t] = v; },
-  radZeit: (t, v) => { if (v) S.radZeit[t] = v; },
+  zeit: (t, v) => { if (v) { S.zeiten[t] = v; uhrText(t, v); } },
+  radZeit: (t, v) => { if (v) { S.radZeit[t] = v; uhrText('rad' + t, v); } },
   strecke: async () => {
     const [a, b, hin, zurueck] = ['oVon', 'oNach', 'oHin', 'oZur'].map(id => $(id).value.trim());
     if (!a || !b || !hin || !zurueck) return melde('Bitte Start, Ziel und beide Zeiten ausfüllen.');
@@ -534,7 +547,7 @@ document.addEventListener('submit', async e => {
     if (form === 'fNeu') {
       // Bisher unverschlüsselte Einträge übernehmen und danach löschen.
       const daten = sauber(klartext());
-      await neuerTresor(pw, daten); localStorage.removeItem(KEY); entsperrt(daten); seite = 'verlauf';
+      await neuerTresor(pw, daten); localStorage.removeItem(KEY); entsperrt(daten); seite = 'einstellungen';
       zeichne(); gesichtAnbieten();
       return;
     }

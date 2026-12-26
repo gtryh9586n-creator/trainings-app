@@ -32,20 +32,21 @@ function ansichtUebungen() {
   const liste = S.uebungen.filter(u => u.gruppe === gruppe);
   const erledigt = S.satz[heute()] || {};
   const offen = liste.filter(u => !erledigt[u.id]).length;
-  let out = hatB ? `<div class="r">${['A', 'B'].map(g => knopf('gruppe', 'Training ' + g, 'f ' + (g === gruppe ? '' : 'leer'), g)).join('')}</div>` : '';
+  let out = hatB ? `<div class="r">${['A', 'B'].map(g => knopf('gruppe', 'Training ' + g, 'f ' + (g === gruppe ? 'hell' : 'leer'), g)).join('')}</div>` : '';
   if (!liste.length) out += '<div class="k"><div class="s">Noch keine Übung. Leg unten die erste an.</div></div>';
+  if (liste.length) out += kopfzahl(offen ? `Noch ${offen} ${offen === 1 ? 'Übung' : 'Übungen'}` : 'Alles geschafft', `${liste.length - offen} von ${liste.length} erledigt`, liste.length - offen, liste.length);
   for (const u of liste) {
     const fertig = !!erledigt[u.id];
     const frueher = u.verlauf.filter(v => v.kg !== u.kg).pop();
     out += `<div class="k uebung ${fertig ? 'fertig' : ''}"><div class="kopf">${u.bild ? `<img src="${u.bild}" alt="">` : `<span class="bildchen">${symbol(u.art)}</span>`}
 <button class="name" data-a="uBearbeiten" data-arg="${u.id}" aria-label="${esc(u.name)} bearbeiten"><b>${esc(u.name)}</b><span class="s">${[`${u.saetze} × ${esc(u.wdh)}`, esc(u.geraet)].filter(Boolean).join(' · ')}</span></button>
-<button class="haken ${fertig ? '' : 'leer'}" data-a="fertig" data-arg="${u.id}" aria-pressed="${fertig}" aria-label="${esc(u.name)} erledigt">✓</button></div>
+<button class="haken ${fertig ? '' : 'leer'}" data-a="fertig" data-arg="${u.id}" aria-pressed="${fertig}" aria-label="${esc(u.name)} erledigt"><span>✓</span></button></div>
 <div class="stufe">${knopf('minus', '−', 'leer', u.id)}<div><b>${komma(u.kg)} kg</b>${frueher ? `<div class="s">vorher ${komma(frueher.kg)} kg</div>` : ''}</div>${knopf('plusKg', '+', 'leer', u.id)}</div></div>`;
   }
   if (liste.length) out += hatB
     ? (gruppe === 'B' ? knopf('loescheB', 'Training B löschen', 'leer') : '')
     : knopf('kopiere', 'Als zweites Training kopieren', 'leer');
-  const unter = !liste.length ? 'Deine Übungen' : offen ? `Noch ${offen} von ${liste.length} offen` : 'Alle Übungen geschafft';
+  const unter = 'Deine Übungen';
   return ['Trainingsplan', unter, out + formular()];
 }
 

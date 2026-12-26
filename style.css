@@ -74,3 +74,25 @@ input[type=file]{padding:8px}
 .haken.leer{color:#A8A5A3}
 .uebung.fertig .kopf>*:not(.haken),.uebung.fertig .stufe{opacity:.55}
 .uebung .stufe{grid-template-columns:64px 1fr 64px}
+
+/* Rot = hier tippen, Gelb = verpasst oder Achtung, Grün = erledigt. Ausgewähltes ist hell. */
+.k,.list{background:#232328}
+header{min-height:64px}header>div{flex:1;min-width:0}
+#gear{width:44px;padding:0;border:0;background:none;color:#A8A5A3;display:flex;align-items:center;justify-content:center}#gear[hidden]{display:none}#gear[aria-current]{color:#FF7B7F}
+.top{padding:8px 0 0}.top .z{font-size:26px;line-height:1.2}
+progress{-webkit-appearance:none;appearance:none;display:block;width:100%;height:6px;margin-top:12px;border:0;border-radius:3px;overflow:hidden;background:#38363B}
+progress::-webkit-progress-bar{background:#38363B}progress::-webkit-progress-value{background:#5FB88A;border-radius:3px}progress::-moz-progress-bar{background:#5FB88A}
+.list{border-radius:16px;overflow:hidden}.list>*{padding:10px 16px;min-height:60px}.list>*+*{border-top:1px solid #38363B}
+.list>details{padding:0 16px}.list>details[open]{padding-bottom:16px}.list summary{min-height:60px;gap:12px}
+.list summary>span:first-child{flex:1;min-width:0}.list b{font-weight:600}.list .s{font-weight:400}
+.list>div{display:flex;flex-direction:column;justify-content:center;gap:8px}
+summary::after{content:"";width:9px;height:9px;border:solid #A8A5A3;border-width:0 2px 2px 0;transform:rotate(45deg);margin:-4px 4px 0 0;flex:none}
+details[open]>summary::after{content:"";transform:rotate(225deg);margin-top:4px}
+.gut{color:#5FB88A}.gelb,.warn .s.gelb{color:#F2B84B}
+.tag input:checked+span{background:#F4F1EF;border-color:#F4F1EF;color:#111113}
+.bildchen{color:#A8A5A3}
+.haken,.haken.leer{border:0;background:none;display:flex;align-items:center;justify-content:center}
+.haken span{width:28px;height:28px;border-radius:50%;border:2px solid #77747A;color:transparent;display:flex;align-items:center;justify-content:center;font-size:16px;line-height:1}
+.fertig .haken span{background:#5FB88A;border-color:#5FB88A;color:#111113}
+.uebung{gap:4px}.uebung .stufe button{background:none}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid #FF7B7F;outline-offset:-2px}
