@@ -20,7 +20,7 @@ function kw(s) {
 
 /* ---------- Speicher ---------- */
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
-const leer = () => ({ plan: null, studio: null, wochen: {}, da: {}, offen: null, urlaub: [], rad: {}, gewicht: [], start: null, ziel: null, wiegen: 'w', minTemp: 15 });
+const leer = () => ({ plan: null, studio: null, wochen: {}, da: {}, offen: null, urlaub: [], rad: {}, gewicht: [], krank: [], zeiten: {}, radZeit: {}, strecke: null, start: null, ziel: null, wiegen: 'w', minTemp: 15 });
 // Prüft auch importierte Sicherungen, damit nur erwartete Werte übernommen werden.
 function sauber(roh) {
   const s = leer(), r = roh && typeof roh === 'object' ? roh : {};
@@ -36,6 +36,12 @@ function sauber(roh) {
   s.urlaub = (Array.isArray(r.urlaub) ? r.urlaub : []).filter(u => u && tag(u.von) && tag(u.bis)).map(u => ({ von: u.von, bis: u.bis }));
   for (const [k, v] of Object.entries(r.rad || {})) if (tag(k)) s.rad[k] = v === 'gefahren' ? 'gefahren' : 'geplant';
   s.gewicht = (Array.isArray(r.gewicht) ? r.gewicht : []).filter(g => g && tag(g.tag) && zahl(g.kg) !== null).map(g => ({ tag: g.tag, kg: g.kg }));
+  s.krank = (Array.isArray(r.krank) ? r.krank : []).filter(u => u && tag(u.von) && tag(u.bis)).map(u => ({ von: u.von, bis: u.bis }));
+  const zeit = v => typeof v === 'string' && /^\d\d:\d\d$/.test(v);
+  for (const feld of ['zeiten', 'radZeit']) for (const [k, v] of Object.entries(r[feld] || {})) if (tag(k) && zeit(v)) s[feld][k] = v;
+  const ort = o => o && typeof o.name === 'string' && zahl(o.lat) !== null && zahl(o.lon) !== null ? { name: o.name.slice(0, 80), lat: o.lat, lon: o.lon } : null;
+  const st = r.strecke;
+  if (st && ort(st.von) && ort(st.nach) && zeit(st.hin) && zeit(st.zurueck)) s.strecke = { von: ort(st.von), nach: ort(st.nach), hin: st.hin, zurueck: st.zurueck };
   s.start = zahl(r.start); s.ziel = zahl(r.ziel);
   if (['w', 'm', 'o'].includes(r.wiegen)) s.wiegen = r.wiegen;
   if (zahl(r.minTemp) !== null) s.minTemp = r.minTemp;
@@ -50,6 +56,10 @@ function speichern() {
 
 /* ---------- Regeln ---------- */
 const imUrlaub = t => S.urlaub.some(u => t >= u.von && t <= u.bis);
+const istKrank = t => S.krank.some(u => t >= u.von && t <= u.bis);
+const frei_ = t => imUrlaub(t) || istKrank(t);
+const zeitFuer = t => S.zeiten[t] || S.plan.zeit;
+const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 // Die zwei Studiotage einer Woche (Montag als Schlüssel).
 function slots(mo) {
   if (S.wochen[mo]) return S.wochen[mo];
@@ -59,8 +69,8 @@ function slots(mo) {
 function woche(mo) {
   const tage = [...Array(7)].map((_, i) => plus(mo, i));
   const geplant = slots(mo);
-  const urlaubstage = tage.filter(imUrlaub).length;
-  const soll = urlaubstage >= 5 ? 0 : Math.max(0, 2 - geplant.filter(imUrlaub).length);
+  const fehltage = tage.filter(frei_).length;
+  const soll = fehltage >= 5 ? 0 : Math.max(0, 2 - geplant.filter(frei_).length);
   const ist = tage.filter(t => S.da[t]).length;
   return { tage, geplant, soll, ist };
 }
@@ -137,60 +147,102 @@ function ansichtWoche() {
   let out = `<div class="k"><div class="r"><div><div class="z">${w.ist} von ${w.soll}</div><div class="s">Studio bestätigt</div></div><div class="s">Serie<br><b>${serie()} ${serie() === 1 ? 'Woche' : 'Wochen'}</b></div></div></div>`;
   if (!S.studio) out += `<div class="k warn"><h2>Studio speichern</h2><div class="s">Einmal tippen, während du im Studio bist. Ohne Standort gibt es kein Einchecken.</div>${knopf('studio', 'Dieses Studio speichern')}</div>`;
   const offenHeute = S.offen && S.offen.tag === h;
-  const studioHeute = !S.da[h] && h >= S.plan.start && (offenHeute || w.geplant.includes(h)) && !imUrlaub(h);
+  const studioHeute = !S.da[h] && h >= S.plan.start && (offenHeute || w.geplant.includes(h)) && !frei_(h);
   if (studioHeute) {
-    out += `<div class="k rot"><div class="s">Heute · ${lang(h)}</div><h2>Studio um ${S.plan.zeit}</h2>`;
+    out += `<div class="k rot"><div class="s">Heute · ${lang(h)}</div><h2>Studio um ${zeitFuer(h)}</h2>`;
     if (offenHeute) {
       const ab = new Date(S.offen.seit + MIN_MINUTEN * 6e4).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
       out += `<div>Eingecheckt. Auschecken ab ${ab}.</div>${knopf('aus', 'Auschecken', 'hell')}`;
     } else out += S.studio ? knopf('ein', 'Einchecken', 'hell') : '<div>Speichere zuerst dein Studio.</div>';
-    out += '</div>';
+    out += knopf('kalender', 'In den Kalender', 'leer', 'studio|' + h) + '</div>';
   }
   const fehlt = w.soll - w.ist;
   w.geplant.slice().sort().forEach(t => {
     if (t === h && studioHeute) return;
-    const status = S.da[t] ? 'Bestätigt' : imUrlaub(t) ? 'Urlaub' : t < h && t >= S.plan.start ? 'Verpasst' : t < S.plan.start ? 'Vor dem Start' : 'Geplant';
-    const frei = w.tage.some(x => x >= h && x >= S.plan.start && !w.geplant.includes(x) && !S.da[x] && !imUrlaub(x));
+    const status = S.da[t] ? 'Bestätigt' : istKrank(t) ? 'Krank' : imUrlaub(t) ? 'Urlaub' : t < h && t >= S.plan.start ? 'Verpasst' : t < S.plan.start ? 'Vor dem Start' : 'Geplant';
+    const frei = w.tage.some(x => x >= h && x >= S.plan.start && !w.geplant.includes(x) && !S.da[x] && !frei_(x));
     const darf = (status === 'Geplant' || status === 'Verpasst') && fehlt > 0 && frei;
-    out += `<div class="k ${status === 'Verpasst' ? 'warn' : ''}"><div class="r"><div><b>${lang(t)}</b><div class="s">${status} · ${S.plan.zeit}</div></div></div>${darf ? `<label>${status === 'Verpasst' ? 'Ersatztag wählen' : 'Verschieben auf'}<select data-a="verschieben" data-arg="${t}"><option value="">Tag wählen</option>${w.tage.filter(x => x >= h && x >= S.plan.start && !w.geplant.includes(x) && !S.da[x] && !imUrlaub(x)).map(x => `<option value="${x}">${lang(x)}</option>`).join('')}</select></label>` : ''}</div>`;
+    out += `<div class="k ${status === 'Verpasst' ? 'warn' : ''}"><div class="r"><div><b>${lang(t)}</b><div class="s">${status} · ${zeitFuer(t)}</div></div></div>${status === 'Geplant' ? `<div class="r"><label>Uhrzeit<input type="time" data-a="zeit" data-arg="${t}" value="${zeitFuer(t)}"></label></div>${knopf('kalender', 'In den Kalender', 'leer', 'studio|' + t)}` : ''}${darf ? `<label>${status === 'Verpasst' ? 'Ersatztag wählen' : 'Verschieben auf'}<select data-a="verschieben" data-arg="${t}"><option value="">Tag wählen</option>${w.tage.filter(x => x >= h && x >= S.plan.start && !w.geplant.includes(x) && !S.da[x] && !frei_(x)).map(x => `<option value="${x}">${lang(x)}</option>`).join('')}</select></label>` : ''}</div>`;
   });
-  const moeglich = new Set(w.geplant.filter(t => t >= h && !S.da[t] && !imUrlaub(t))).size;
+  const moeglich = new Set(w.geplant.filter(t => t >= h && !S.da[t] && !frei_(t))).size;
   if (mo <= h && fehlt > 0 && moeglich < fehlt) out += `<div class="k warn"><b>Noch ${fehlt}× Studio offen.</b><div class="s">Wähle oben einen Ersatztag, solange die Woche läuft.</div></div>`;
+  const krank = S.krank.find(u => u.bis >= h);
+  out += krank
+    ? `<div class="k"><h2>Krank gemeldet</h2><div class="s">Bis einschließlich ${kurz(krank.bis)} ist Trainingspause.</div><label>Pause bis<input type="date" id="kBis" min="${h}" value="${krank.bis}"></label>${knopf('krank', 'Pause ändern', 'leer')}${knopf('fit', 'Ab heute wieder fit', 'leer')}</div>`
+    : `<div class="k"><h2>Krank?</h2><label>Pause bis, inklusive Schonzeit<input type="date" id="kBis" min="${h}"></label>${knopf('krank', 'Ab heute krank melden', 'leer')}</div>`;
   out += '<div class="s">Was bis Mitternacht nicht ein- und ausgecheckt ist, zählt an diesem Tag nicht. Nachtragen geht nicht.</div>';
   return [h < S.plan.start ? `Start am ${kurz(S.plan.start)}` : 'Diese Woche', `KW ${kw(mo)} · ${kurz(mo)} bis ${kurz(plus(mo, 6))}`, out];
 }
 
 function ansichtRad() {
-  const h = heute(), mo = montag(h);
+  const h = heute(), mo = montag(h), st = S.strecke;
   const zahl = [...Array(7)].filter((_, i) => S.rad[plus(mo, i)] === 'gefahren').length;
   let out = `<div class="k"><div class="z">${zahl} von 2</div><div class="s">Fahrten diese Woche · Bonus, kein Muss</div></div>
-<div class="k"><label>Vorschlagen ab (°C am Morgen)<input type="number" data-a="temp" value="${S.minTemp}"></label></div>`;
-  if (!S.studio) out += '<div class="s">Für die Wettervorschau bitte zuerst das Studio speichern.</div>';
+<div class="k"><h2>Deine Strecke</h2>${st ? `<div class="s">${esc(st.von.name)} → ${esc(st.nach.name)}</div>` : ''}
+<label>Start (Ort oder PLZ)<input id="oVon" value="${st ? esc(st.von.name.split(',')[0]) : ''}"></label>
+<label>Ziel (Ort oder PLZ)<input id="oNach" value="${st ? esc(st.nach.name.split(',')[0]) : ''}"></label>
+<div class="r"><label>Hinfahrt<input type="time" id="oHin" value="${st ? st.hin : '07:00'}"></label><label>Rückfahrt<input type="time" id="oZur" value="${st ? st.zurueck : '16:00'}"></label></div>
+${knopf('strecke', 'Strecke speichern', 'leer')}
+<label>Vorschlagen ab (°C zur Hinfahrt)<input type="number" data-a="temp" value="${S.minTemp}"></label></div>`;
+  if (!st) out += '<div class="s">Für die Wettervorschau bitte zuerst die Strecke speichern.</div>';
   else if (!wetter) { out += `<div class="s">${wetterFehler || 'Wetter wird geladen …'}</div>`; if (!wetterFehler) ladeWetter(); }
   for (let i = 0; i < 7; i++) {
-    const t = plus(h, i), w = wetter && wetter[t], st = S.rad[t];
-    const gut = w && w.temp >= S.minTemp && w.regen <= 30;
-    const info = w ? `${Math.round(w.temp)} °C · Regenrisiko ${w.regen} %` : 'Keine Vorhersage';
-    let k = st === 'gefahren' ? '<span class="s">Gefahren</span>' : knopf('radPlan', st ? 'Geplant' : 'Einplanen', st ? '' : 'leer', t);
-    out += `<div class="k"><div class="r"><div><b>${i === 0 ? 'Heute' : lang(t)}</b><div class="s">${info}${w ? (gut ? ' · passt' : w.temp < S.minTemp ? ' · zu kalt' : ' · Regen möglich') : ''}</div></div>${k}</div>${i === 0 && st !== 'gefahren' ? knopf('radDa', 'Heute gefahren', 'hell') : ''}</div>`;
+    const t = plus(h, i), w = wetter && wetter[t], stand = S.rad[t];
+    const da = w && w.temp !== null;
+    const gut = da && w.temp >= S.minTemp && w.regen <= 30;
+    const info = da ? `${Math.round(w.temp)} °C · Regenrisiko ${w.regen} %${gut ? ' · passt' : w.temp < S.minTemp ? ' · zu kalt' : ' · Regen möglich'}` : 'Keine Vorhersage';
+    const k = stand === 'gefahren' ? '<span class="s">Gefahren</span>' : istKrank(t) ? '<span class="s">Krank</span>' : knopf('radPlan', stand ? 'Geplant' : 'Einplanen', stand ? '' : 'leer', t);
+    let mehr = '';
+    if (stand === 'geplant' && !istKrank(t)) mehr += `<label>Abfahrt<input type="time" data-a="radZeit" data-arg="${t}" value="${S.radZeit[t] || (st ? st.hin : '07:00')}"></label>${knopf('kalender', 'In den Kalender', 'leer', 'rad|' + t)}`;
+    if (i === 0 && stand !== 'gefahren' && !istKrank(t)) mehr += knopf('radDa', 'Heute gefahren', 'hell');
+    out += `<div class="k"><div class="r"><div><b>${i === 0 ? 'Heute' : lang(t)}</b><div class="s">${info}</div></div>${k}</div>${mehr}</div>`;
   }
-  out += '<div class="s">Wetter: Open-Meteo.com. Dafür wird der auf etwa 10 km gerundete Studio-Standort abgefragt.</div>';
+  out += '<div class="s">Wetter und Ortssuche: Open-Meteo.com. Abgefragt werden deine Ortseingaben und deren auf etwa 10 km gerundete Lage.</div>';
   return ['Mit dem Rad', 'Die nächsten sieben Tage', out];
 }
+async function findeOrt(text) {
+  const j = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=de&countryCode=DE&name=${encodeURIComponent(text)}`)).json();
+  const o = j.results && j.results[0];
+  if (!o) throw new Error(`„${text}“ nicht gefunden. Versuch es mit der Postleitzahl.`);
+  return { name: [o.name, o.admin3 || o.admin1].filter(Boolean).join(', '), lat: o.latitude, lon: o.longitude };
+}
+// Je Tag: kälterer Wert zur Hinfahrt und höchstes Regenrisiko beider Orte zu Hin- und Rückfahrt.
 async function ladeWetter() {
   try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${S.studio.lat.toFixed(1)}&longitude=${S.studio.lon.toFixed(1)}&hourly=temperature_2m,precipitation_probability&forecast_days=7&timezone=auto`;
-    const j = await (await fetch(url)).json();
-    const w = {};
-    j.hourly.time.forEach((z, i) => {
-      const [tag, zeit] = z.split('T'), std = +zeit.slice(0, 2);
-      w[tag] = w[tag] || { temp: null, regen: 0 };
-      if (std === 7) w[tag].temp = j.hourly.temperature_2m[i];
-      if ((std >= 6 && std <= 8) || (std >= 15 && std <= 18)) w[tag].regen = Math.max(w[tag].regen, Number(j.hourly.precipitation_probability[i]) || 0);
-    });
+    const { von, nach, hin, zurueck } = S.strecke;
+    const w = {}, hH = +hin.slice(0, 2), hZ = +zurueck.slice(0, 2);
+    for (const o of [von, nach]) {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${o.lat.toFixed(1)}&longitude=${o.lon.toFixed(1)}&hourly=temperature_2m,precipitation_probability&forecast_days=7&timezone=auto`;
+      const j = await (await fetch(url)).json();
+      j.hourly.time.forEach((z, i) => {
+        const [tag, uhrzeit] = z.split('T'), std = +uhrzeit.slice(0, 2);
+        w[tag] = w[tag] || { temp: null, regen: 0 };
+        const t = j.hourly.temperature_2m[i];
+        if (std === hH && t !== null) w[tag].temp = w[tag].temp === null ? t : Math.min(w[tag].temp, t);
+        // Eine Stunde Fahrt: Start- und Folgestunde prüfen.
+        if (std === hH || std === hH + 1 || std === hZ || std === hZ + 1) w[tag].regen = Math.max(w[tag].regen, Number(j.hourly.precipitation_probability[i]) || 0);
+      });
+    }
     wetter = w;
   } catch { wetterFehler = 'Wetter gerade nicht abrufbar.'; }
   if (seite === 'rad') zeichne();
+}
+
+/* ---------- Kalender (.ics) ---------- */
+function kalenderDatei(art, t) {
+  const rad = art === 'rad';
+  const zeit = rad ? S.radZeit[t] || (S.strecke ? S.strecke.hin : '07:00') : zeitFuer(t);
+  const von = new Date(`${t}T${zeit}:00`), bis = new Date(von.getTime() + 36e5);
+  const z = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const text = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Waechter//Training//DE', 'BEGIN:VEVENT',
+    `UID:${art}-${t}@waechter-training`, `DTSTAMP:${z(new Date())}`, `DTSTART:${z(von)}`, `DTEND:${z(bis)}`,
+    `SUMMARY:${rad ? 'Mit dem Rad zur Arbeit' : 'Training im Studio'}`,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Training', `TRIGGER:-PT${rad ? 30 : 60}M`, 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/calendar' }));
+  a.download = `${art}-${t}.ics`; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
 function kurve() {
@@ -220,7 +272,7 @@ function ansichtVerlauf() {
   let zeilen = '';
   for (let mo = plus(montag(heute()), -7), i = 0; mo >= ersteWoche() && i < 12; mo = plus(mo, -7), i++) {
     const w = woche(mo);
-    zeilen += `<div class="zeile"><span>KW ${kw(mo)}</span><span>${w.soll === 0 ? 'Urlaub' : `${w.ist} von ${w.soll}`}</span></div>`;
+    zeilen += `<div class="zeile"><span>KW ${kw(mo)}</span><span>${w.soll === 0 ? 'Pause' : `${w.ist} von ${w.soll}`}</span></div>`;
   }
   const morgen = plus(heute(), 1);
   const url = S.urlaub.filter(u => u.bis >= heute()).map(u => `<div class="zeile"><span>${kurz(u.von)} bis ${kurz(u.bis)}</span></div>`).join('');
@@ -265,6 +317,30 @@ const AKTION = {
     S.wochen[mo] = t.map(x => x === alt ? neu : x);
   },
   radPlan: t => { if (S.rad[t]) delete S.rad[t]; else S.rad[t] = 'geplant'; },
+  kalender: a => { const [art, t] = a.split('|'); kalenderDatei(art, t); },
+  zeit: (t, v) => { if (v) S.zeiten[t] = v; },
+  radZeit: (t, v) => { if (v) S.radZeit[t] = v; },
+  strecke: async () => {
+    const [a, b, hin, zurueck] = ['oVon', 'oNach', 'oHin', 'oZur'].map(id => $(id).value.trim());
+    if (!a || !b || !hin || !zurueck) return melde('Bitte Start, Ziel und beide Zeiten ausfüllen.');
+    melde('Orte werden gesucht …');
+    S.strecke = { von: await findeOrt(a), nach: await findeOrt(b), hin, zurueck };
+    wetter = null; wetterFehler = ''; melde('Strecke gespeichert. Bitte Ortsnamen kurz prüfen.');
+  },
+  krank: () => {
+    const h = heute(), bis = $('kBis').value;
+    if (!bis || bis < h) return melde('Bitte wählen, bis wann du pausierst.');
+    const laufend = S.krank.find(u => u.bis >= h);
+    if (laufend) laufend.bis = bis; else S.krank.push({ von: h, bis });
+    if (S.offen && S.offen.tag === h) S.offen = null;
+    melde('Gute Besserung. Die Pause ist eingetragen.');
+  },
+  // Bereits vergangene Krankheitstage bleiben bestehen.
+  fit: () => {
+    const h = heute();
+    S.krank = S.krank.map(u => u.bis >= h ? { von: u.von, bis: plus(h, -1) } : u).filter(u => u.bis >= u.von);
+    melde('Schön, dass du wieder fit bist.');
+  },
   radDa: () => { S.rad[heute()] = 'gefahren'; },
   temp: (_, v) => { if (v !== '' && isFinite(+v)) S.minTemp = +v; },
   start: (_, v) => { S.start = zahlAus(v); },
