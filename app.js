@@ -2,7 +2,7 @@
 // Persönliche Angaben liegen verschlüsselt im Browser (localStorage) und als Sicherung in trainings-app-daten (sicherung.js).
 const KEY = 'waechter-training-v1';
 const RADIUS = 150, MIN_MINUTEN = 30;
-const STAND = 'Version 10';
+const STAND = 'Version 11';
 const TAGE = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 
 /* ---------- Datum (lokal, als JJJJ-MM-TT) ---------- */
@@ -166,14 +166,14 @@ async function githubPlan(key, neu) {
   const kopf = { Authorization: `Bearer ${key}`, Accept: 'application/vnd.github+json' };
   for (let versuch = 0; ; versuch++) {
     const a = await fetch(REZ_API, { headers: kopf, cache: 'no-store' });
-    if (!a.ok) throw new Error(a.status);
+    if (!a.ok) throw Object.assign(new Error(a.status), { status: a.status });
     const j = await a.json();
     const plan = JSON.parse(new TextDecoder().decode(ab64(j.content.replace(/\s/g, ''))));
     if (!neu) return;
     plan.radApp = neu;
     const p = await fetch(REZ_API, { method: 'PUT', headers: kopf, body: JSON.stringify({ message: 'Fitness-App: Radtage', sha: j.sha, content: b64(new TextEncoder().encode(JSON.stringify(plan, null, 1))) }) });
     if (p.ok) return;
-    if (![409, 422].includes(p.status) || versuch >= 3) throw new Error(p.status);
+    if (![409, 422].includes(p.status) || versuch >= 3) throw Object.assign(new Error(p.status), { status: p.status });
   }
 }
 async function sendeRadtage() {
@@ -185,13 +185,16 @@ async function sendeRadtage() {
   try {
     await githubPlan(S.rezKey, tage); ok = true; rezStand = '';
     if (S) { S.radGesendet = text; await speichern(); }
-  } catch { rezStand = 'Übertragung an die Rezept-App hat nicht geklappt. Neuer Versuch bei der nächsten Änderung.'; }
+  } catch (e) {
+    rezStand = e.status === 401 ? 'Der GitHub-Schlüssel ist abgelaufen.' : 'Übertragung an die Rezept-App hat nicht geklappt. Neuer Versuch bei der nächsten Änderung.';
+    if (S && e.status === 401) SCHLUESSEL.abgelaufen(neuerSchluessel());
+  }
   rezLaeuft = false;
   if (ok) sendeRadtage(); // falls sich währenddessen etwas geändert hat
 }
 function rezeptKarte() {
   return `<details class="k"${S.rezKey ? '' : ' open'}><summary>Rezept-App</summary>${S.rezKey
-    ? `<div class="s">${rezStand || 'Verbunden. Deine Radtage werden automatisch übertragen.'}</div>${knopf('rezTrennen', 'Verbindung trennen', 'leer')}`
+    ? `<div class="s">${rezStand || 'Verbunden. Deine Radtage werden automatisch übertragen.'}</div>${knopf('keyTauschen', 'GitHub-Schlüssel tauschen', 'leer')}${knopf('rezTrennen', 'Verbindung trennen', 'leer')}`
     : `<div class="s">Füge denselben GitHub-Schlüssel wie in der Rezept-App ein. Er wird mit deinen Trainingsdaten verschlüsselt.</div><label>GitHub-Schlüssel<input id="rezKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>${knopf('rezVerbinden', 'Verbinden', '')}`}</details>`;
 }
 async function gesichtAuf(leise) {
@@ -200,7 +203,7 @@ async function gesichtAuf(leise) {
 }
 const gesichtSofort = () => { if (!S && mitGesicht()) GESICHT.sofort(() => { if (!S) gesichtAuf(true); }); };
 const gesichtAnbieten = () => { if (!mitGesicht()) GESICHT.anbieten(faceIdEinrichten); };
-function abschliessen() { GESICHT.weg(); if (neueVersion) return location.reload(); S = null; sperren(); sichKonflikt = null; sichStand = ''; wetter = null; $('meldung').textContent = ''; zeichne(); }
+function abschliessen() { GESICHT.weg(); SCHLUESSEL.zu(); if (neueVersion) return location.reload(); S = null; sperren(); sichKonflikt = null; sichStand = ''; wetter = null; $('meldung').textContent = ''; zeichne(); }
 
 function ansichtPlan() {
   const p = S.plan || {};
@@ -508,7 +511,7 @@ function krankMelden(bis) {
   melde('Gute Besserung. Die Pause ist eingetragen.');
 }
 // Diese Eingaben speichern, ohne neu zu zeichnen, damit die iOS-Auswahlräder offen bleiben.
-const OHNE_ZEICHNEN = ['zeit', 'radZeit', 'uVon', 'kalender', 'export'];
+const OHNE_ZEICHNEN = ['keyTauschen', 'zeit', 'radZeit', 'uVon', 'kalender', 'export'];
 Object.assign(AKTION, UEBUNG_AKTION, SICH_AKTION);
 async function fuehreAus(el) {
   const name = el.dataset.a;

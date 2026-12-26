@@ -60,12 +60,24 @@ async function sichern() {
     sichZeige('');
   } catch (e) {
     // Gleichzeitig von woanders geschrieben: gleich noch einmal abgleichen.
-    if ([409, 422].includes(e.status)) { sichZeige('Sicherung wird wiederholt.'); sichPlanen(); } else sichZeige(sichFehler(e));
+    if ([409, 422].includes(e.status)) { sichZeige('Sicherung wird wiederholt.'); sichPlanen(); } else { sichZeige(sichFehler(e)); if (S && e.status === 401) SCHLUESSEL.abgelaufen(neuerSchluessel()); }
   } finally {
     sichLaeuft = false;
     if (sichNochmal && S) sichPlanen(1000);
   }
 }
+// Ein neuer Schlüssel ersetzt den alten überall, wo er gilt: für die Sicherung und für die Rezept-App.
+const neuerSchluessel = () => ({ repo: 'trainings-app-daten', tun: async neu => {
+  const [a, b] = await Promise.allSettled([sichSha(neu), S && S.rezKey ? githubPlan(neu) : null]);
+  if (!S) throw { text: 'Bitte erst entsperren.' };
+  const sich = a.status === 'fulfilled', rez = !!S.rezKey && b.status === 'fulfilled';
+  if (!sich && !rez) throw a.reason;
+  if (sich) { S.sichKey = neu; sichStand = ''; }
+  if (rez) { S.rezKey = neu; rezStand = ''; }
+  await speichern(); sichern(); sendeRadtage(); zeichne();
+  if (!sich) return 'Gespeichert für die Rezept-App. Für die Sicherung fehlt dem Schlüssel noch trainings-app-daten.';
+  if (S && S.rezKey && !rez) return 'Gespeichert für die Sicherung. Für die Rezept-App fehlt dem Schlüssel noch rezepte-daten.';
+} });
 async function sichHoch(key, sha) {
   if (!sha && !(await sichHole(key, '')).private) throw new Error('trainings-app-daten ist öffentlich. Stelle es auf GitHub erst auf „Private“.');
   if (!S) return;
@@ -89,12 +101,13 @@ function sichErsetzen(fern, sha) {
 const schluesselFeld = '<label>GitHub-Schlüssel<input id="sichKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>';
 const sichNeuKarte = () => `<details class="k"><summary>Neues Handy? Daten zurückholen</summary><div class="s">Füge deinen GitHub-Schlüssel ein. Danach öffnest du die App mit deinem bisherigen Passwort.</div>${schluesselFeld}${knopf('sichHolen', 'Daten von GitHub holen', '')}</details>`;
 const sichKarte = () => `<details class="k"${sichKey() && merker().sha && !sichStand ? '' : ' open'}><summary>Sicherung auf GitHub</summary><div class="s" id="sichStand" role="status">${esc(sichKey() ? sichText() : 'Noch nicht verbunden.')}</div>${sichKey()
-  ? `<div class="s">${S.sichKey && S.sichKey !== S.rezKey ? 'Benutzt wird ein eigener Schlüssel für die Sicherung.' : 'Benutzt wird der Schlüssel aus der Verbindung zur Rezept-App.'}</div>${knopf('sichJetzt', 'Jetzt sichern', 'leer')}<details${sichStand ? ' open' : ''}><summary>Anderen Schlüssel verwenden</summary>${schluesselFeld}${knopf('sichVerbinden', 'Schlüssel speichern', 'leer')}</details>`
+  ? `<div class="s">${S.sichKey && S.sichKey !== S.rezKey ? 'Benutzt wird ein eigener Schlüssel für die Sicherung.' : 'Benutzt wird der Schlüssel aus der Verbindung zur Rezept-App.'}</div>${knopf('sichJetzt', 'Jetzt sichern', 'leer')}${knopf('keyTauschen', 'GitHub-Schlüssel tauschen', 'leer')}`
   : `<div class="s">Damit bleiben deine Einträge erhalten, wenn du das Handy wechselst oder verlierst. Hochgeladen wird nur verschlüsselt.</div>${schluesselFeld}${knopf('sichVerbinden', 'Verbinden')}`}</details>`;
 const sichFrage = () => !sichKonflikt ? '' : `<div class="k warn"><h2>Zwei verschiedene Stände</h2><div class="s">Auf GitHub liegt ein anderer Stand als auf diesem Gerät. Welcher soll gelten?</div>${knopf('sichFern', 'Stand von GitHub nehmen', '')}${knopf('sichHier', 'Stand von diesem Gerät nehmen', 'leer')}</div>`;
 
 const SICH_AKTION = {
   sichJetzt: async () => { sichZeige('Wird gesichert …'); await sichern(); if (!sichStand) melde('Gesichert.'); },
+  keyTauschen: () => SCHLUESSEL.tauschen(neuerSchluessel()),
   sichVerbinden: async () => {
     const key = $('sichKey').value.trim();
     if (!key) return melde('Bitte den Schlüssel einfügen.');

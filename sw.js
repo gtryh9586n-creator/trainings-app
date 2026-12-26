@@ -1,6 +1,6 @@
 // Erst Netz, ohne Netz der letzte Stand.
-const CACHE = 'training-v10';
-const DATEIEN = ['./', 'index.html', 'style.css', 'faceid.js', 'sicher.js', 'uebungen.js', 'sicherung.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
+const CACHE = 'training-v11';
+const DATEIEN = ['./', 'index.html', 'style.css', 'faceid.js','schluessel.js', 'sicher.js', 'uebungen.js', 'sicherung.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(DATEIEN.map(u => new Request(u, { cache: 'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
