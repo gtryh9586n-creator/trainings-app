@@ -2,7 +2,7 @@
 // Alle persönlichen Angaben bleiben im Browser dieses Geräts (localStorage).
 const KEY = 'waechter-training-v1';
 const RADIUS = 150, MIN_MINUTEN = 30;
-const STAND = 'Version 7';
+const STAND = 'Version 8';
 const TAGE = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 
 /* ---------- Datum (lokal, als JJJJ-MM-TT) ---------- */
@@ -146,8 +146,8 @@ function zeichneSperre() {
   const feld = (id, text, ac, hint) => `<label>${text}<input type="password" id="${id}" autocomplete="${ac}" enterkeyhint="${hint}" required></label>`;
   const nutzer = '<input class="versteckt" type="text" autocomplete="username" value="training" readonly tabindex="-1" aria-hidden="true">';
   $('main').innerHTML = tresor
-    ? `${tresor.bio && faceIdMoeglich() ? knopf('faceId', 'Mit Face ID entsperren', 'hell') : ''}<form class="k" id="fAuf">${nutzer}${feld('pw', 'Passwort', 'current-password', 'go')}<button type="submit">Entsperren</button></form>`
-    : `<form class="k" id="fNeu">${nutzer}<div class="s">Deine Einträge werden mit diesem Passwort verschlüsselt. Face ID richtest du danach ein.</div>${feld('pw', 'Neues Passwort, mindestens 8 Zeichen', 'new-password', 'next')}${feld('pw2', 'Passwort wiederholen', 'new-password', 'go')}<div class="s">Vergisst du es und Face ID geht nicht, sind die Daten verloren. Speichere es im Passwort-Manager.</div><button type="submit">Passwort festlegen</button></form><label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label>`;
+    ? `${mitGesicht() ? knopf('faceId', 'Mit Face ID entsperren', 'hell') : ''}<form class="k" id="fAuf">${nutzer}${feld('pw', 'Passwort', 'current-password', 'go')}<button type="submit">Entsperren</button></form>`
+    : `<form class="k" id="fNeu">${nutzer}<div class="s">Deine Einträge werden mit diesem Passwort verschlüsselt. Face ID schaltest du danach ein.</div>${feld('pw', 'Neues Passwort, mindestens 8 Zeichen', 'new-password', 'next')}${feld('pw2', 'Passwort wiederholen', 'new-password', 'go')}<div class="s">Vergisst du es und Face ID geht nicht, sind die Daten verloren. Speichere es im Passwort-Manager.</div><button type="submit">Passwort festlegen</button></form><label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label>`;
 }
 function entsperrt(daten) { S = sauber(daten); seite = 'woche'; sendeRadtage(); }
 
@@ -188,7 +188,13 @@ function rezeptKarte() {
     ? `<div class="s">${rezStand || 'Verbunden. Deine Radtage werden automatisch übertragen.'}</div>${knopf('rezTrennen', 'Verbindung trennen', 'leer')}`
     : `<div class="s">Füge denselben GitHub-Schlüssel wie in der Rezept-App ein. Er wird mit deinen Trainingsdaten verschlüsselt.</div><label>GitHub-Schlüssel<input id="rezKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>${knopf('rezVerbinden', 'Verbinden', '')}`}</details>`;
 }
-function abschliessen() { if (neueVersion) return location.reload(); S = null; sperren(); wetter = null; $('meldung').textContent = ''; zeichne(); }
+async function gesichtAuf(leise) {
+  try { const d = await mitFaceId(); if (!S) { entsperrt(d); zeichne(); } }
+  catch (e) { if (!S && !(leise && e.name === 'NotAllowedError')) melde(GESICHT.meldung(e)); }
+}
+const gesichtSofort = () => { if (!S && mitGesicht()) GESICHT.sofort(() => { if (!S) gesichtAuf(true); }); };
+const gesichtAnbieten = () => { if (!mitGesicht()) GESICHT.anbieten(faceIdEinrichten); };
+function abschliessen() { GESICHT.weg(); if (neueVersion) return location.reload(); S = null; sperren(); wetter = null; $('meldung').textContent = ''; zeichne(); }
 
 function ansichtPlan() {
   const p = S.plan || {};
@@ -379,7 +385,7 @@ function ansichtVerlauf() {
 <div class="k"><h2>Letzte Wochen</h2>${zeilen || '<div class="s">Noch keine abgeschlossene Woche.</div>'}</div>
 <div class="k"><h2>Urlaub vorher eintragen</h2><div class="r"><label class="f">Von<input type="date" data-a="uVon" id="uVon" min="${morgen}"></label><label class="f">Bis<input type="date" id="uBis" min="${morgen}"></label></div>${knopf('urlaub', 'Urlaub speichern', 'leer')}${url}</div>
 ${knopf('teilen', 'Wochenrückblick teilen')}
-<details class="k"><summary>Sicherheit und Einstellungen</summary>${faceIdMoeglich() ? knopf('faceIdEin', tresor.bio ? 'Face ID neu einrichten' : 'Face ID einrichten', tresor.bio ? 'leer' : '') : ''}${knopf('sperre', 'Jetzt sperren', 'leer')}${knopf('seite', 'Plan ändern', 'leer', 'plan')}${knopf('studio', 'Studio-Standort neu speichern', 'leer')}${knopf('export', 'Sicherung herunterladen', 'leer')}<label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label><div class="s">Die Sicherung ist mit deinem Passwort verschlüsselt. ${STAND}</div></details>`];
+<details class="k"><summary>Sicherheit und Einstellungen</summary>${GESICHT.moeglich() ? knopf('faceIdEin', mitGesicht() ? 'Face ID neu einrichten' : 'Face ID einrichten', mitGesicht() ? 'leer' : '') : ''}${knopf('sperre', 'Jetzt sperren', 'leer')}${knopf('seite', 'Plan ändern', 'leer', 'plan')}${knopf('studio', 'Studio-Standort neu speichern', 'leer')}${knopf('export', 'Sicherung herunterladen', 'leer')}<label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label><div class="s">Die Sicherung ist mit deinem Passwort verschlüsselt. ${STAND}</div></details>`];
 }
 
 /* ---------- Aktionen ---------- */
@@ -432,8 +438,8 @@ const AKTION = {
   krankTage: n => krankMelden(plus(heute(), n - 1)),
   krankBis: (_, v) => krankMelden(v),
   uVon: (_, v) => { const bis = $('uBis'); bis.min = v; if (!bis.value || bis.value < v) bis.value = v; bis.focus(); },
-  faceIdEin: async () => { await faceIdEinrichten(); melde('Face ID ist eingerichtet.'); },
-  faceId: async () => entsperrt(await mitFaceId()),
+  faceIdEin: async () => { await faceIdEinrichten(); GESICHT.weg(); melde('Face ID ist eingerichtet.'); },
+  faceId: () => gesichtAuf(),
   sperre: () => abschliessen(),
   // Bereits vergangene Krankheitstage bleiben bestehen.
   fit: () => {
@@ -517,10 +523,10 @@ document.addEventListener('submit', async e => {
       // Bisher unverschlüsselte Einträge übernehmen und danach löschen.
       const daten = sauber(klartext());
       await neuerTresor(pw, daten); localStorage.removeItem(KEY); entsperrt(daten); seite = 'verlauf';
-      zeichne(); if (S.plan && faceIdMoeglich()) { document.querySelector('details.k:last-of-type').open = true; melde('Jetzt Face ID einrichten.'); }
+      zeichne(); gesichtAnbieten();
       return;
     }
-    entsperrt(await mitPasswort(pw)); zeichne();
+    GESICHT.abbrechen(); entsperrt(await mitPasswort(pw)); zeichne(); gesichtAnbieten();
   } catch { melde(form === 'fAuf' ? 'Falsches Passwort.' : 'Speichern nicht möglich.'); knopfEl.disabled = false; }
 });
 // Enter springt zum nächsten Feld.
@@ -535,9 +541,9 @@ document.addEventListener('keydown', e => {
 document.addEventListener('visibilitychange', () => {
   document.body.classList.toggle('verdeckt', document.hidden);
   if (document.hidden) { verborgen = Date.now(); return; }
-  if (S && Date.now() - verborgen > 60000) abschliessen();
+  if (S && Date.now() - verborgen > 60000) { abschliessen(); gesichtSofort(); }
 });
-zeichne();
+zeichne(); gesichtSofort();
 if ('serviceWorker' in navigator) {
   const hatteStand = !!navigator.serviceWorker.controller;
   // Neue Version erst laden, wenn gesperrt ist, damit keine Eingabe verloren geht.
