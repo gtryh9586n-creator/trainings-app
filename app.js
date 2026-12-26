@@ -2,7 +2,7 @@
 // Alle persönlichen Angaben bleiben im Browser dieses Geräts (localStorage).
 const KEY = 'waechter-training-v1';
 const RADIUS = 150, MIN_MINUTEN = 30;
-const STAND = 'Version 4';
+const STAND = 'Version 5';
 const TAGE = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 
 /* ---------- Datum (lokal, als JJJJ-MM-TT) ---------- */
@@ -21,7 +21,7 @@ function kw(s) {
 
 /* ---------- Speicher ---------- */
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
-const leer = () => ({ plan: null, studio: null, wochen: {}, da: {}, offen: null, urlaub: [], rad: {}, gewicht: [], krank: [], zeiten: {}, radZeit: {}, strecke: null, buero: [], start: null, ziel: null, wiegen: 'w', minTemp: 15 });
+const leer = () => ({ plan: null, studio: null, wochen: {}, da: {}, offen: null, urlaub: [], rad: {}, gewicht: [], krank: [], zeiten: {}, radZeit: {}, strecke: null, buero: [], uebungen: [], satz: {}, start: null, ziel: null, wiegen: 'w', minTemp: 15 });
 // Prüft auch importierte Sicherungen, damit nur erwartete Werte übernommen werden.
 function sauber(roh) {
   const s = leer(), r = roh && typeof roh === 'object' ? roh : {};
@@ -44,6 +44,7 @@ function sauber(roh) {
   const st = r.strecke;
   if (st && ort(st.von) && ort(st.nach) && zeit(st.hin) && zeit(st.zurueck)) s.strecke = { von: ort(st.von), nach: ort(st.nach), hin: st.hin, zurueck: st.zurueck };
   s.buero = [...new Set(Array.isArray(r.buero) ? r.buero : [])].filter(n => Number.isInteger(n) && n >= 0 && n < 5);
+  sauberUebungen(r, s);
   s.start = zahl(r.start); s.ziel = zahl(r.ziel);
   if (['w', 'm', 'o'].includes(r.wiegen)) s.wiegen = r.wiegen;
   if (zahl(r.minTemp) !== null) s.minTemp = r.minTemp;
@@ -117,19 +118,20 @@ let seite = 'woche', wetter = null, wetterFehler = '', uhr, weiter = '', verborg
 const $ = id => document.getElementById(id);
 function melde(t) { $('meldung').textContent = t; clearTimeout(uhr); uhr = setTimeout(() => $('meldung').textContent = '', 5000); }
 const ICON = {
+  uebungen: '<path d="M4 9v6M7 7v10M17 7v10M20 9v6M7 12h10"/>',
   woche: '<path d="M4 5h16v16H4zM4 10h16M8 3v4M16 3v4"/>',
   rad: '<circle cx="6" cy="16" r="4"/><circle cx="18" cy="16" r="4"/><path d="M6 16l4-8h5l3 8M10 8l3 8H6"/>',
   gewicht: '<path d="M3 17l5-5 4 3 8-9M15 6h5v5"/>',
   verlauf: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'
 };
-const NAMEN = { woche: 'Woche', rad: 'Rad', gewicht: 'Gewicht', verlauf: 'Verlauf' };
+const NAMEN = { woche: 'Woche', uebungen: 'Übungen', rad: 'Rad', gewicht: 'Gewicht', verlauf: 'Verlauf' };
 const knopf = (akt, text, klasse = '', arg = '') => `<button class="${klasse}" data-a="${akt}" data-arg="${arg}">${text}</button>`;
 
 function zeichne() {
   if (!S) return zeichneSperre();
   $('nav').innerHTML = S.plan ? Object.keys(NAMEN).map(k => `<button data-a="seite" data-arg="${k}" ${k === seite ? 'aria-current="page"' : ''}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${ICON[k]}</svg>${NAMEN[k]}</button>`).join('') : '';
   $('nav').hidden = !S.plan;
-  const [titel, unter, html] = !S.plan || seite === 'plan' ? ansichtPlan() : { woche: ansichtWoche, rad: ansichtRad, gewicht: ansichtGewicht, verlauf: ansichtVerlauf }[seite]();
+  const [titel, unter, html] = !S.plan || seite === 'plan' ? ansichtPlan() : { woche: ansichtWoche, uebungen: ansichtUebungen, rad: ansichtRad, gewicht: ansichtGewicht, verlauf: ansichtVerlauf }[seite]();
   $('titel').textContent = titel; $('unter').textContent = unter; $('main').innerHTML = html;
   if (weiter) { const el = document.querySelector(weiter); weiter = ''; if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); } }
 }
@@ -140,9 +142,10 @@ function zeichneSperre() {
   $('titel').textContent = 'Wächter Training';
   $('unter').textContent = tresor ? 'Gesperrt' : 'Schütze deine Daten';
   const feld = (id, text, ac, hint) => `<label>${text}<input type="password" id="${id}" autocomplete="${ac}" enterkeyhint="${hint}" required></label>`;
+  const nutzer = '<input class="versteckt" type="text" autocomplete="username" value="training" readonly tabindex="-1" aria-hidden="true">';
   $('main').innerHTML = tresor
-    ? `${tresor.bio && faceIdMoeglich() ? knopf('faceId', 'Mit Face ID entsperren', 'hell') : ''}<form class="k" id="fAuf">${feld('pw', 'Passwort', 'current-password', 'go')}<button type="submit">Entsperren</button></form>`
-    : `<form class="k" id="fNeu"><div class="s">Deine Einträge werden mit diesem Passwort verschlüsselt. Face ID richtest du danach ein.</div>${feld('pw', 'Neues Passwort, mindestens 8 Zeichen', 'new-password', 'next')}${feld('pw2', 'Passwort wiederholen', 'new-password', 'go')}<div class="s">Vergisst du es und Face ID geht nicht, sind die Daten verloren. Speichere es im Passwort-Manager.</div><button type="submit">Passwort festlegen</button></form><label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label>`;
+    ? `${tresor.bio && faceIdMoeglich() ? knopf('faceId', 'Mit Face ID entsperren', 'hell') : ''}<form class="k" id="fAuf">${nutzer}${feld('pw', 'Passwort', 'current-password', 'go')}<button type="submit">Entsperren</button></form>`
+    : `<form class="k" id="fNeu">${nutzer}<div class="s">Deine Einträge werden mit diesem Passwort verschlüsselt. Face ID richtest du danach ein.</div>${feld('pw', 'Neues Passwort, mindestens 8 Zeichen', 'new-password', 'next')}${feld('pw2', 'Passwort wiederholen', 'new-password', 'go')}<div class="s">Vergisst du es und Face ID geht nicht, sind die Daten verloren. Speichere es im Passwort-Manager.</div><button type="submit">Passwort festlegen</button></form><label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label>`;
 }
 function entsperrt(daten) { S = sauber(daten); seite = 'woche'; }
 function abschliessen() { if (neueVersion) return location.reload(); S = null; sperren(); wetter = null; $('meldung').textContent = ''; zeichne(); }
@@ -174,7 +177,7 @@ function ansichtWoche() {
       const ab = new Date(S.offen.seit + MIN_MINUTEN * 6e4).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
       out += `<div>Eingecheckt. Auschecken ab ${ab}.</div>${knopf('aus', 'Auschecken', 'hell')}`;
     } else out += S.studio ? knopf('ein', 'Einchecken', 'hell') : '<div>Speichere zuerst dein Studio.</div>';
-    out += knopf('kalender', 'In den Kalender', 'leer', 'studio|' + h) + '</div>';
+    out += knopf('seite', 'Zum Trainingsplan', 'leer', 'uebungen') + knopf('kalender', 'In den Kalender', 'leer', 'studio|' + h) + '</div>';
   }
   const fehlt = w.soll - w.ist;
   w.geplant.slice().sort().forEach(t => {
@@ -341,7 +344,7 @@ ${knopf('teilen', 'Wochenrückblick teilen')}
 /* ---------- Aktionen ---------- */
 const zahlAus = v => { const n = Number(String(v).trim().replace(',', '.')); return String(v).trim() && isFinite(n) && n > 20 && n < 400 ? n : null; };
 const AKTION = {
-  seite: a => { seite = a; wetterFehler = ''; scrollTo(0, 0); },
+  seite: a => { bearbeite = null; seite = a; wetterFehler = ''; scrollTo(0, 0); },
   planSpeichern: () => {
     const v = id => $(id).value;
     const tag = n => { const el = document.querySelector(`input[name=${n}]:checked`); return el ? el.value : ''; };
@@ -445,6 +448,7 @@ function krankMelden(bis) {
 }
 // Diese Eingaben speichern, ohne neu zu zeichnen, damit die iOS-Auswahlräder offen bleiben.
 const OHNE_ZEICHNEN = ['zeit', 'radZeit', 'uVon', 'kalender', 'export'];
+Object.assign(AKTION, UEBUNG_AKTION);
 async function fuehreAus(el) {
   const name = el.dataset.a;
   if (!S && !['faceId', 'import'].includes(name)) return;
@@ -474,7 +478,7 @@ document.addEventListener('submit', async e => {
 // Enter springt zum nächsten Feld.
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
-  const felder = [...document.querySelectorAll('main input:not([type=file]):not([type=radio]):not([type=number])')];
+  const felder = [...document.querySelectorAll('main input:not([type=file]):not([type=radio]):not([type=number]):not(.versteckt)')];
   const n = felder[felder.indexOf(e.target) + 1];
   if (e.target.enterKeyHint === 'next' && n) { e.preventDefault(); n.focus(); }
   else if (e.target.enterKeyHint === 'done') e.target.blur();

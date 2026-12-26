@@ -74,7 +74,10 @@ async function faceIdEinrichten() {
     angefangen = { id: new Uint8Array(c.rawId), salt, wert: r && r.results ? r.results.first : null };
   }
   const { id, salt } = angefangen;
-  const wert = angefangen.wert || await prf(id, salt);
+  let wert = angefangen.wert;
+  // Ohne Ergebnis beim nächsten Versuch neu beginnen, etwa nach Wechsel des Passwort-Managers.
+  if (!wert) try { wert = await prf(id, salt); }
+  catch (e) { if (e.name !== 'NotAllowedError') angefangen = null; throw e; }
   tresor.bio = { id: b64(id), salt: b64(salt), ...await zu(await ausPrf(wert), roh) };
   angefangen = null; tresorSchreiben();
 }

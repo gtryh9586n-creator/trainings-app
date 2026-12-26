@@ -1,0 +1,109 @@
+'use strict';
+// Eigener Trainingsplan: Übungen mit Gerät, Gewicht, Sätzen und optionalem Foto.
+const ARTEN = {
+  geraet: ['Gerät', '<path d="M5 3v18M19 3v18M5 7h14M9 7v6h6V7M7 21h10"/>'],
+  kurz: ['Kurzhantel', '<path d="M4 9v6M7 7v10M17 7v10M20 9v6M7 12h10"/>'],
+  lang: ['Langhantel', '<path d="M2 10v4M5 6v12M8 8v8M16 8v8M19 6v12M22 10v4M8 12h8"/>'],
+  kabel: ['Kabelzug', '<circle cx="12" cy="5" r="2"/><path d="M12 7v9M8 16h8v4H8zM4 3h16"/>'],
+  koerper: ['Körper', '<circle cx="12" cy="4" r="2"/><path d="M4 8l8 2 8-2M12 10v5l-4 6M12 15l4 6"/>'],
+  cardio: ['Cardio', '<path d="M3 12h4l3-7 4 14 3-7h4"/>']
+};
+const VORSCHLAEGE = { Beinpresse: 'geraet', Brustpresse: 'geraet', Latzug: 'kabel', 'Rudern sitzend': 'kabel', Schulterdrücken: 'kurz', 'Bizeps-Curls': 'kurz', Kniebeuge: 'lang', Kreuzheben: 'lang', Plank: 'koerper', Ausfallschritte: 'koerper', Crosstrainer: 'cardio', Laufband: 'cardio' };
+const symbol = art => `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ARTEN[art][1]}</svg>`;
+const BILD = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/;
+let gruppe = 'A', bearbeite = null;
+
+function sauberUebungen(r, s) {
+  const zahl = (v, max) => typeof v === 'number' && v >= 0 && v <= max ? v : 0;
+  const text = v => typeof v === 'string' ? v.slice(0, 60) : '';
+  s.uebungen = (Array.isArray(r.uebungen) ? r.uebungen : []).filter(u => u && /^[a-z0-9]+$/.test(u.id) && text(u.name)).map(u => ({
+    id: u.id, name: text(u.name), art: ARTEN[u.art] ? u.art : 'geraet', geraet: text(u.geraet), gruppe: u.gruppe === 'B' ? 'B' : 'A',
+    kg: zahl(u.kg, 1000), saetze: Math.round(zahl(u.saetze, 10)), wdh: text(u.wdh), bild: BILD.test(u.bild) ? u.bild : '',
+    verlauf: (Array.isArray(u.verlauf) ? u.verlauf : []).filter(v => v && DATUM.test(v.tag)).map(v => ({ tag: v.tag, kg: zahl(v.kg, 1000) })).slice(-60)
+  }));
+  for (const [tag, o] of Object.entries(r.satz || {})) if (DATUM.test(tag) && o && typeof o === 'object')
+    s.satz[tag] = Object.fromEntries(Object.entries(o).filter(([k, n]) => /^[a-z0-9]+$/.test(k) && Number.isInteger(n)));
+}
+
+const komma = n => String(n).replace('.', ',');
+function ansichtUebungen() {
+  const h = heute();
+  const liste = S.uebungen.filter(u => u.gruppe === gruppe);
+  let out = `<div class="r">${['A', 'B'].map(g => knopf('gruppe', 'Training ' + g, 'f ' + (g === gruppe ? '' : 'leer'), g)).join('')}</div>`;
+  if (!liste.length) out += '<div class="k"><div class="s">Noch keine Übung in diesem Training. Leg unten die erste an.</div></div>';
+  for (const u of liste) {
+    const fertig = (S.satz[h] || {})[u.id] || 0;
+    const frueher = u.verlauf.filter(v => v.kg !== u.kg).pop();
+    out += `<div class="k"><div class="kopf">${u.bild ? `<img src="${u.bild}" alt="Foto zu ${esc(u.name)}">` : `<span class="bildchen">${symbol(u.art)}</span>`}
+<div><b>${esc(u.name)}</b><div class="s">${[ARTEN[u.art][0], esc(u.geraet)].filter(Boolean).join(' · ')}</div><div class="s">${u.saetze} Sätze × ${esc(u.wdh)}</div></div></div>
+<div class="stufe">${knopf('minus', '−', 'leer', u.id)}<div><b>${komma(u.kg)} kg</b>${frueher ? `<div class="s">vorher ${komma(frueher.kg)} kg</div>` : ''}</div>${knopf('plusKg', '+', 'leer', u.id)}</div>
+<div class="saetze">${[...Array(u.saetze)].map((_, i) => `<button class="${i < fertig ? '' : 'leer'}" data-a="satz" data-arg="${u.id}|${i + 1}" aria-pressed="${i < fertig}" aria-label="Satz ${i + 1} erledigt">${i < fertig ? '✓' : i + 1}</button>`).join('')}</div>
+${knopf('uBearbeiten', 'Bearbeiten', 'leer', u.id)}</div>`;
+  }
+  return ['Trainingsplan', 'Gewicht anpassen, Sätze abhaken', out + formular()];
+}
+
+function formular() {
+  const u = S.uebungen.find(x => x.id === bearbeite);
+  const v = u || { name: '', art: 'geraet', geraet: '', kg: '', saetze: 3, wdh: '10' };
+  return `<details class="k" id="uForm" ${u ? 'open' : ''}><summary>${u ? 'Übung bearbeiten' : 'Übung hinzufügen'}</summary>
+<label>Name<input id="eName" list="vorschlaege" enterkeyhint="next" value="${esc(v.name)}"></label>
+<datalist id="vorschlaege">${Object.keys(VORSCHLAEGE).map(n => `<option value="${n}">`).join('')}</datalist>
+<fieldset><legend>Art</legend><div class="arten">${Object.entries(ARTEN).map(([k, [n]]) => `<label class="tag"><input type="radio" name="eArt" value="${k}" ${v.art === k ? 'checked' : ''}><span>${symbol(k)}${n}</span></label>`).join('')}</div></fieldset>
+<label>Gerätenummer oder Einstellung<input id="eGeraet" enterkeyhint="next" value="${esc(v.geraet)}"></label>
+<div class="r"><label class="f">Gewicht (kg)<input id="eKg" inputmode="decimal" enterkeyhint="next" value="${v.kg === '' ? '' : komma(v.kg)}"></label><label class="f">Sätze<input id="eSaetze" inputmode="numeric" enterkeyhint="next" value="${v.saetze}"></label><label class="f">Wdh.<input id="eWdh" enterkeyhint="done" value="${esc(v.wdh)}"></label></div>
+<label>Foto vom Gerät (optional)<input type="file" id="eBild" accept="image/*"></label>
+${knopf('uSpeichern', 'Übung speichern')}${u ? knopf('uLoeschen', 'Übung löschen', 'leer', u.id) : ''}</details>`;
+}
+
+// Fotos klein rechnen, damit sie verschlüsselt in den Gerätespeicher passen.
+async function verkleinern(datei) {
+  const url = URL.createObjectURL(datei);
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    const f = Math.min(1, 320 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * f); c.height = Math.round(img.height * f);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.7);
+  } catch { throw new Error('Dieses Foto lässt sich nicht laden.'); }
+  finally { URL.revokeObjectURL(url); }
+}
+
+function gewichtStufe(id, schritt) {
+  const u = S.uebungen.find(x => x.id === id), h = heute();
+  if (!u.verlauf.some(v => v.tag === h)) u.verlauf.push({ tag: h, kg: u.kg });
+  u.kg = Math.max(0, Math.round((u.kg + schritt) * 100) / 100);
+}
+const UEBUNG_AKTION = {
+  gruppe: g => { gruppe = g; bearbeite = null; },
+  minus: id => gewichtStufe(id, -2.5),
+  plusKg: id => gewichtStufe(id, 2.5),
+  satz: a => {
+    const [id, n] = a.split('|'), tag = S.satz[heute()] || (S.satz[heute()] = {});
+    tag[id] = tag[id] === +n ? +n - 1 : +n;
+  },
+  uBearbeiten: id => { bearbeite = id; weiter = '#eName'; },
+  uSpeichern: async () => {
+    const w = id => $(id).value.trim(), name = w('eName');
+    if (!name) return melde('Bitte einen Namen eingeben.');
+    const kg = Number(w('eKg').replace(',', '.') || 0), saetze = parseInt(w('eSaetze'), 10);
+    if (!(kg >= 0 && kg <= 1000) || !(saetze >= 1 && saetze <= 10)) return melde('Bitte Gewicht und 1 bis 10 Sätze eingeben.');
+    const art = document.querySelector('input[name=eArt]:checked').value;
+    const datei = $('eBild').files[0], bild = datei ? await verkleinern(datei) : null;
+    let u = S.uebungen.find(x => x.id === bearbeite);
+    if (!u) { u = { id: Date.now().toString(36), gruppe, bild: '', verlauf: [] }; S.uebungen.push(u); }
+    Object.assign(u, { name, art, kg, saetze, geraet: w('eGeraet'), wdh: w('eWdh') });
+    if (bild) u.bild = bild;
+    bearbeite = null; melde('Übung gespeichert.');
+  },
+  uLoeschen: id => {
+    if (!confirm('Diese Übung löschen?')) return;
+    S.uebungen = S.uebungen.filter(x => x.id !== id); bearbeite = null;
+  }
+};
+// Bekannte Namen wählen die passende Art vor.
+document.addEventListener('input', e => {
+  if (e.target.id !== 'eName') return;
+  const art = VORSCHLAEGE[e.target.value];
+  if (art) document.querySelector(`input[name=eArt][value=${art}]`).checked = true;
+});
