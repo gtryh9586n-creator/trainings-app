@@ -2,7 +2,7 @@
 // Persönliche Angaben liegen verschlüsselt im Browser (localStorage) und als Sicherung in trainings-app-daten (sicherung.js).
 const KEY = 'waechter-training-v1';
 const RADIUS = 150, MIN_MINUTEN = 30;
-const STAND = 'Version 9';
+const STAND = 'Version 10';
 const TAGE = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 
 /* ---------- Datum (lokal, als JJJJ-MM-TT) ---------- */

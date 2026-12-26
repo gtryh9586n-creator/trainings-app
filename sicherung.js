@@ -25,7 +25,8 @@ async function sichLade(key, sha) {
   return t;
 }
 const sichFehler = e => e.status === 401 ? 'Der GitHub-Schlüssel ist ungültig oder abgelaufen.'
-  : e.status === 403 || e.status === 404 ? 'Der GitHub-Schlüssel darf noch nicht auf trainings-app-daten zugreifen.'
+  : e.status === 404 ? 'Bei diesem Schlüssel ist trainings-app-daten nicht ausgewählt (GitHub: Repository access).'
+  : e.status === 403 ? 'Diesem Schlüssel fehlt das Schreibrecht (GitHub: Permissions, Contents auf „Read and write“).'
   : e.status ? `GitHub meldet Fehler ${e.status}. Neuer Versuch bei der nächsten Änderung.`
   : e instanceof TypeError ? 'Keine Verbindung. Die Sicherung wird später nachgeholt.' : e.message;
 
@@ -88,7 +89,7 @@ function sichErsetzen(fern, sha) {
 const schluesselFeld = '<label>GitHub-Schlüssel<input id="sichKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>';
 const sichNeuKarte = () => `<details class="k"><summary>Neues Handy? Daten zurückholen</summary><div class="s">Füge deinen GitHub-Schlüssel ein. Danach öffnest du die App mit deinem bisherigen Passwort.</div>${schluesselFeld}${knopf('sichHolen', 'Daten von GitHub holen', '')}</details>`;
 const sichKarte = () => `<details class="k"${sichKey() && merker().sha && !sichStand ? '' : ' open'}><summary>Sicherung auf GitHub</summary><div class="s" id="sichStand" role="status">${esc(sichKey() ? sichText() : 'Noch nicht verbunden.')}</div>${sichKey()
-  ? `${knopf('sichJetzt', 'Jetzt sichern', 'leer')}<details><summary>Anderen Schlüssel verwenden</summary>${schluesselFeld}${knopf('sichVerbinden', 'Schlüssel speichern', 'leer')}</details>`
+  ? `<div class="s">${S.sichKey && S.sichKey !== S.rezKey ? 'Benutzt wird ein eigener Schlüssel für die Sicherung.' : 'Benutzt wird der Schlüssel aus der Verbindung zur Rezept-App.'}</div>${knopf('sichJetzt', 'Jetzt sichern', 'leer')}<details${sichStand ? ' open' : ''}><summary>Anderen Schlüssel verwenden</summary>${schluesselFeld}${knopf('sichVerbinden', 'Schlüssel speichern', 'leer')}</details>`
   : `<div class="s">Damit bleiben deine Einträge erhalten, wenn du das Handy wechselst oder verlierst. Hochgeladen wird nur verschlüsselt.</div>${schluesselFeld}${knopf('sichVerbinden', 'Verbinden')}`}</details>`;
 const sichFrage = () => !sichKonflikt ? '' : `<div class="k warn"><h2>Zwei verschiedene Stände</h2><div class="s">Auf GitHub liegt ein anderer Stand als auf diesem Gerät. Welcher soll gelten?</div>${knopf('sichFern', 'Stand von GitHub nehmen', '')}${knopf('sichHier', 'Stand von diesem Gerät nehmen', 'leer')}</div>`;
 
