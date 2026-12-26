@@ -2,6 +2,7 @@
 // Alle persönlichen Angaben bleiben im Browser dieses Geräts (localStorage).
 const KEY = 'waechter-training-v1';
 const RADIUS = 150, MIN_MINUTEN = 30;
+const STAND = 'Version 4';
 const TAGE = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 
 /* ---------- Datum (lokal, als JJJJ-MM-TT) ---------- */
@@ -20,7 +21,7 @@ function kw(s) {
 
 /* ---------- Speicher ---------- */
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
-const leer = () => ({ plan: null, studio: null, wochen: {}, da: {}, offen: null, urlaub: [], rad: {}, gewicht: [], krank: [], zeiten: {}, radZeit: {}, strecke: null, start: null, ziel: null, wiegen: 'w', minTemp: 15 });
+const leer = () => ({ plan: null, studio: null, wochen: {}, da: {}, offen: null, urlaub: [], rad: {}, gewicht: [], krank: [], zeiten: {}, radZeit: {}, strecke: null, buero: [], start: null, ziel: null, wiegen: 'w', minTemp: 15 });
 // Prüft auch importierte Sicherungen, damit nur erwartete Werte übernommen werden.
 function sauber(roh) {
   const s = leer(), r = roh && typeof roh === 'object' ? roh : {};
@@ -42,6 +43,7 @@ function sauber(roh) {
   const ort = o => o && typeof o.name === 'string' && zahl(o.lat) !== null && zahl(o.lon) !== null ? { name: o.name.slice(0, 80), lat: o.lat, lon: o.lon } : null;
   const st = r.strecke;
   if (st && ort(st.von) && ort(st.nach) && zeit(st.hin) && zeit(st.zurueck)) s.strecke = { von: ort(st.von), nach: ort(st.nach), hin: st.hin, zurueck: st.zurueck };
+  s.buero = [...new Set(Array.isArray(r.buero) ? r.buero : [])].filter(n => Number.isInteger(n) && n >= 0 && n < 5);
   s.start = zahl(r.start); s.ziel = zahl(r.ziel);
   if (['w', 'm', 'o'].includes(r.wiegen)) s.wiegen = r.wiegen;
   if (zahl(r.minTemp) !== null) s.minTemp = r.minTemp;
@@ -111,7 +113,7 @@ async function amStudio() {
 }
 
 /* ---------- Oberfläche ---------- */
-let seite = 'woche', wetter = null, wetterFehler = '', uhr, weiter = '', verborgen = 0;
+let seite = 'woche', wetter = null, wetterFehler = '', uhr, weiter = '', verborgen = 0, neueVersion = false;
 const $ = id => document.getElementById(id);
 function melde(t) { $('meldung').textContent = t; clearTimeout(uhr); uhr = setTimeout(() => $('meldung').textContent = '', 5000); }
 const ICON = {
@@ -143,7 +145,7 @@ function zeichneSperre() {
     : `<form class="k" id="fNeu"><div class="s">Deine Einträge werden mit diesem Passwort verschlüsselt. Face ID richtest du danach ein.</div>${feld('pw', 'Neues Passwort, mindestens 8 Zeichen', 'new-password', 'next')}${feld('pw2', 'Passwort wiederholen', 'new-password', 'go')}<div class="s">Vergisst du es und Face ID geht nicht, sind die Daten verloren. Speichere es im Passwort-Manager.</div><button type="submit">Passwort festlegen</button></form><label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label>`;
 }
 function entsperrt(daten) { S = sauber(daten); seite = 'woche'; }
-function abschliessen() { S = null; sperren(); wetter = null; $('meldung').textContent = ''; zeichne(); }
+function abschliessen() { if (neueVersion) return location.reload(); S = null; sperren(); wetter = null; $('meldung').textContent = ''; zeichne(); }
 
 function ansichtPlan() {
   const p = S.plan || {};
@@ -209,10 +211,16 @@ function ansichtRad() {
 <div class="r"><label>Hinfahrt<input type="time" id="oHin" value="${st ? st.hin : '07:00'}"></label><label>Rückfahrt<input type="time" id="oZur" value="${st ? st.zurueck : '16:00'}"></label></div>
 ${knopf('strecke', 'Strecke speichern', 'leer')}
 <label>Vorschlagen ab (°C zur Hinfahrt)<input type="number" data-a="temp" value="${S.minTemp}"></label></details>`;
+  out += `<div class="k"><h2>Deine Bürotage</h2><div class="r">${[0, 1, 2, 3, 4].map(n => `<button class="f tagknopf ${S.buero.includes(n) ? '' : 'leer'}" data-a="buero" data-arg="${n}" aria-pressed="${S.buero.includes(n)}" aria-label="${TAGE[n]}">${TAGE[n].slice(0, 2)}</button>`).join('')}</div>${S.buero.length ? '' : '<div class="s">Tippe deine Bürotage an, dann zeigt die Liste nur diese.</div>'}</div>`;
+  const tausch = tauschTage();
+  out += Object.values(tausch).filter((v, i, a) => a.indexOf(v) === i).map(v => `<div class="k warn"><b>Tausch-Tipp</b><div>${v}</div></div>`).join('');
   if (!st) out += '<div class="s">Für die Wettervorschau bitte zuerst die Strecke speichern.</div>';
   else if (!wetter) { out += `<div class="s">${wetterFehler || 'Wetter wird geladen …'}</div>`; if (!wetterFehler) ladeWetter(); }
   for (let i = 0; i < 7; i++) {
     const t = plus(h, i), w = wetter && wetter[t], stand = S.rad[t];
+    // Nur Bürotage zeigen, dazu heute, Geplantes und vorgeschlagene Tauschtage.
+    if (S.buero.length && i > 0 && !stand && !S.buero.includes(wtag(t)) && !tausch[t]) continue;
+    const zusatz = (S.buero.length && wtag(t) < 5 && !S.buero.includes(wtag(t)) ? ' · sonst Homeoffice' : '') + (slots(montag(t)).includes(t) ? ' · auch Studiotag' : '');
     const da = w && w.temp !== null;
     const gut = da && w.temp >= S.minTemp && w.regen <= 30;
     const info = da ? `${Math.round(w.temp)} °C · Regenrisiko ${w.regen} %${gut ? ' · passt' : w.temp < S.minTemp ? ' · zu kalt' : ' · Regen möglich'}` : 'Keine Vorhersage';
@@ -220,10 +228,32 @@ ${knopf('strecke', 'Strecke speichern', 'leer')}
     let mehr = '';
     if (stand === 'geplant' && !istKrank(t)) mehr += `<label>Abfahrt<input type="time" data-a="radZeit" data-arg="${t}" value="${S.radZeit[t] || (st ? st.hin : '07:00')}"></label>${knopf('kalender', 'In den Kalender', 'leer', 'rad|' + t)}`;
     if (i === 0 && stand !== 'gefahren' && !istKrank(t)) mehr += knopf('radDa', 'Heute gefahren', 'hell');
-    out += `<div class="k"><div class="r"><div><b>${i === 0 ? 'Heute' : lang(t)}</b><div class="s">${info}</div></div>${k}</div>${mehr}</div>`;
+    out += `<div class="k"><div class="r"><div><b>${i === 0 ? 'Heute' : lang(t)}</b><div class="s">${info}${zusatz}</div></div>${k}</div>${mehr}</div>`;
   }
   out += '<div class="s">Wetter und Ortssuche: Open-Meteo.com. Abgefragt werden deine Ortseingaben und deren auf etwa 10 km gerundete Lage.</div>';
   return ['Mit dem Rad', 'Die nächsten sieben Tage', out];
+}
+const radWetterGut = t => !!(wetter && wetter[t] && wetter[t].temp !== null && wetter[t].temp >= S.minTemp && wetter[t].regen <= 30);
+// Reichen die Bürotage einer Woche nicht für zwei Fahrten, werden passende Homeoffice-Tage zum Tausch vorgeschlagen.
+function tauschTage() {
+  const vorschlag = {}, h = heute();
+  if (!wetter || !S.buero.length) return vorschlag;
+  const tage = [...Array(7)].map((_, i) => plus(h, i)).filter(t => wtag(t) < 5 && wetter[t] && !frei_(t));
+  for (const mo of new Set(tage.map(montag))) {
+    const woche_ = tage.filter(t => montag(t) === mo);
+    const gefahren = [...Array(7)].filter((_, i) => S.rad[plus(mo, i)] === 'gefahren').length;
+    const gutBuero = woche_.filter(t => S.buero.includes(wtag(t)) && S.rad[t] !== 'gefahren' && radWetterGut(t));
+    let fehlt = 2 - gefahren - gutBuero.length;
+    const schlecht = woche_.filter(t => S.buero.includes(wtag(t)) && !radWetterGut(t));
+    for (const t of woche_) {
+      if (fehlt <= 0 || !schlecht.length) break;
+      if (S.buero.includes(wtag(t)) || S.rad[t] === 'gefahren' || !radWetterGut(t)) continue;
+      const statt = schlecht.shift();
+      vorschlag[t] = `Fahr am ${lang(t)} ins Büro und mach dafür am ${lang(statt)} Homeoffice.`;
+      fehlt--;
+    }
+  }
+  return vorschlag;
 }
 async function findeOrt(text) {
   const j = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=de&countryCode=DE&name=${encodeURIComponent(text)}`)).json();
@@ -305,7 +335,7 @@ function ansichtVerlauf() {
 <div class="k"><h2>Letzte Wochen</h2>${zeilen || '<div class="s">Noch keine abgeschlossene Woche.</div>'}</div>
 <div class="k"><h2>Urlaub vorher eintragen</h2><div class="r"><label class="f">Von<input type="date" data-a="uVon" id="uVon" min="${morgen}"></label><label class="f">Bis<input type="date" id="uBis" min="${morgen}"></label></div>${knopf('urlaub', 'Urlaub speichern', 'leer')}${url}</div>
 ${knopf('teilen', 'Wochenrückblick teilen')}
-<details class="k"><summary>Sicherheit und Einstellungen</summary>${faceIdMoeglich() ? knopf('faceIdEin', tresor.bio ? 'Face ID neu einrichten' : 'Face ID einrichten', tresor.bio ? 'leer' : '') : ''}${knopf('sperre', 'Jetzt sperren', 'leer')}${knopf('seite', 'Plan ändern', 'leer', 'plan')}${knopf('studio', 'Studio-Standort neu speichern', 'leer')}${knopf('export', 'Sicherung herunterladen', 'leer')}<label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label><div class="s">Die Sicherung ist mit deinem Passwort verschlüsselt.</div></details>`];
+<details class="k"><summary>Sicherheit und Einstellungen</summary>${faceIdMoeglich() ? knopf('faceIdEin', tresor.bio ? 'Face ID neu einrichten' : 'Face ID einrichten', tresor.bio ? 'leer' : '') : ''}${knopf('sperre', 'Jetzt sperren', 'leer')}${knopf('seite', 'Plan ändern', 'leer', 'plan')}${knopf('studio', 'Studio-Standort neu speichern', 'leer')}${knopf('export', 'Sicherung herunterladen', 'leer')}<label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label><div class="s">Die Sicherung ist mit deinem Passwort verschlüsselt. ${STAND}</div></details>`];
 }
 
 /* ---------- Aktionen ---------- */
@@ -344,6 +374,7 @@ const AKTION = {
     weiter = `input[data-a="zeit"][data-arg="${neu}"]`;
   },
   radPlan: t => { if (S.rad[t]) delete S.rad[t]; else { S.rad[t] = 'geplant'; weiter = `input[data-a="radZeit"][data-arg="${t}"]`; } },
+  buero: n => { n = +n; S.buero = S.buero.includes(n) ? S.buero.filter(x => x !== n) : [...S.buero, n]; },
   kalender: a => { const [art, t] = a.split('|'); kalenderDatei(art, t); },
   zeit: (t, v) => { if (v) S.zeiten[t] = v; },
   radZeit: (t, v) => { if (v) S.radZeit[t] = v; },
@@ -455,5 +486,16 @@ document.addEventListener('visibilitychange', () => {
   if (S && Date.now() - verborgen > 60000) abschliessen();
 });
 zeichne();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  const hatteStand = !!navigator.serviceWorker.controller;
+  // Neue Version erst laden, wenn gesperrt ist, damit keine Eingabe verloren geht.
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hatteStand) return;
+    neueVersion = true;
+    if (!S) location.reload();
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); });
+  }).catch(() => {});
+}
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();

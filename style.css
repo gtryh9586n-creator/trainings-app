@@ -56,3 +56,4 @@ nav[hidden]{display:none}
 .r>input.f{flex-basis:140px}
 .r>button.f.leer{white-space:nowrap}
 .r>div:first-child:not(:only-child){flex:1 1 0;min-width:0}
+.r>button.tagknopf{flex:1 1 0;padding:0}
