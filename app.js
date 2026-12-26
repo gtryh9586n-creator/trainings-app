@@ -1,8 +1,8 @@
 'use strict';
-// Alle persönlichen Angaben bleiben im Browser dieses Geräts (localStorage).
+// Persönliche Angaben liegen verschlüsselt im Browser (localStorage) und als Sicherung in trainings-app-daten (sicherung.js).
 const KEY = 'waechter-training-v1';
 const RADIUS = 150, MIN_MINUTEN = 30;
-const STAND = 'Version 8';
+const STAND = 'Version 9';
 const TAGE = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 
 /* ---------- Datum (lokal, als JJJJ-MM-TT) ---------- */
@@ -21,7 +21,7 @@ function kw(s) {
 
 /* ---------- Speicher ---------- */
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
-const leer = () => ({ plan: null, studio: null, wochen: {}, da: {}, offen: null, urlaub: [], rad: {}, gewicht: [], krank: [], zeiten: {}, radZeit: {}, strecke: null, buero: [], rezKey: '', radGesendet: null, uebungen: [], satz: {}, start: null, ziel: null, wiegen: 'w', minTemp: 15 });
+const leer = () => ({ plan: null, studio: null, wochen: {}, da: {}, offen: null, urlaub: [], rad: {}, gewicht: [], krank: [], zeiten: {}, radZeit: {}, strecke: null, buero: [], rezKey: '', sichKey: '', radGesendet: null, uebungen: [], satz: {}, start: null, ziel: null, wiegen: 'w', minTemp: 15 });
 // Prüft auch importierte Sicherungen, damit nur erwartete Werte übernommen werden.
 function sauber(roh) {
   const s = leer(), r = roh && typeof roh === 'object' ? roh : {};
@@ -46,6 +46,7 @@ function sauber(roh) {
   s.buero = [...new Set(Array.isArray(r.buero) ? r.buero : [])].filter(n => Number.isInteger(n) && n >= 0 && n < 5);
   sauberUebungen(r, s);
   if (typeof r.rezKey === 'string') s.rezKey = r.rezKey.slice(0, 200);
+  if (typeof r.sichKey === 'string') s.sichKey = r.sichKey.slice(0, 200);
   if (typeof r.radGesendet === 'string') s.radGesendet = r.radGesendet;
   s.start = zahl(r.start); s.ziel = zahl(r.ziel);
   if (['w', 'm', 'o'].includes(r.wiegen)) s.wiegen = r.wiegen;
@@ -56,7 +57,7 @@ let S = null; // nur gefüllt, solange die App entsperrt ist
 function klartext() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }
 async function speichern() {
   if (!S) return;
-  try { await verschluesselt(S); }
+  try { await verschluesselt(S); if (S && tresor.daten.iv !== merker().iv) sichPlanen(); }
   catch { melde('Speichern nicht möglich. Bitte nicht im privaten Modus öffnen.'); }
 }
 
@@ -147,9 +148,14 @@ function zeichneSperre() {
   const nutzer = '<input class="versteckt" type="text" autocomplete="username" value="training" readonly tabindex="-1" aria-hidden="true">';
   $('main').innerHTML = tresor
     ? `${mitGesicht() ? knopf('faceId', 'Mit Face ID entsperren', 'hell') : ''}<form class="k" id="fAuf">${nutzer}${feld('pw', 'Passwort', 'current-password', 'go')}<button type="submit">Entsperren</button></form>`
-    : `<form class="k" id="fNeu">${nutzer}<div class="s">Deine Einträge werden mit diesem Passwort verschlüsselt. Face ID schaltest du danach ein.</div>${feld('pw', 'Neues Passwort, mindestens 8 Zeichen', 'new-password', 'next')}${feld('pw2', 'Passwort wiederholen', 'new-password', 'go')}<div class="s">Vergisst du es und Face ID geht nicht, sind die Daten verloren. Speichere es im Passwort-Manager.</div><button type="submit">Passwort festlegen</button></form><label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label>`;
+    : `<form class="k" id="fNeu">${nutzer}<div class="s">Deine Einträge werden mit diesem Passwort verschlüsselt. Face ID schaltest du danach ein.</div>${feld('pw', 'Neues Passwort, mindestens 8 Zeichen', 'new-password', 'next')}${feld('pw2', 'Passwort wiederholen', 'new-password', 'go')}<div class="s">Vergisst du es und Face ID geht nicht, sind die Daten verloren. Speichere es im Passwort-Manager.</div><button type="submit">Passwort festlegen</button></form><label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label>${sichNeuKarte()}`;
 }
-function entsperrt(daten) { S = sauber(daten); seite = 'woche'; sendeRadtage(); }
+function entsperrt(daten) {
+  S = sauber(daten); gespeichertIst(S); seite = 'woche';
+  if (wartKey && wartKey !== sichKey()) { S.sichKey = wartKey; speichern(); }
+  wartKey = '';
+  sendeRadtage(); sichPlanen(300);
+}
 
 /* ---------- Radtage an die Rezept-App ---------- */
 // Übertragen werden nur die Daten der Radtage ab heute, in das private Repository rezepte-daten.
@@ -194,7 +200,7 @@ async function gesichtAuf(leise) {
 }
 const gesichtSofort = () => { if (!S && mitGesicht()) GESICHT.sofort(() => { if (!S) gesichtAuf(true); }); };
 const gesichtAnbieten = () => { if (!mitGesicht()) GESICHT.anbieten(faceIdEinrichten); };
-function abschliessen() { GESICHT.weg(); if (neueVersion) return location.reload(); S = null; sperren(); wetter = null; $('meldung').textContent = ''; zeichne(); }
+function abschliessen() { GESICHT.weg(); if (neueVersion) return location.reload(); S = null; sperren(); sichKonflikt = null; sichStand = ''; wetter = null; $('meldung').textContent = ''; zeichne(); }
 
 function ansichtPlan() {
   const p = S.plan || {};
@@ -213,7 +219,7 @@ ${knopf('planSpeichern', 'Plan speichern')}</div>`];
 
 function ansichtWoche() {
   const h = heute(), mo = montag(h < S.plan.start ? S.plan.start : h), w = woche(mo);
-  let out = `<div class="k"><div class="r"><div><div class="z">${w.ist} von ${w.soll}</div><div class="s">Studio bestätigt</div></div><div class="s">Serie<br><b>${serie()} ${serie() === 1 ? 'Woche' : 'Wochen'}</b></div></div></div>`;
+  let out = sichFrage() + `<div class="k"><div class="r"><div><div class="z">${w.ist} von ${w.soll}</div><div class="s">Studio bestätigt</div></div><div class="s">Serie<br><b>${serie()} ${serie() === 1 ? 'Woche' : 'Wochen'}</b></div></div></div>`;
   if (!S.studio) out += `<div class="k warn"><h2>Studio speichern</h2><div class="s">Einmal tippen, während du im Studio bist. Ohne Standort gibt es kein Einchecken.</div>${knopf('studio', 'Dieses Studio speichern')}</div>`;
   const offenHeute = S.offen && S.offen.tag === h;
   const studioHeute = !S.da[h] && h >= S.plan.start && (offenHeute || w.geplant.includes(h)) && !frei_(h);
@@ -385,6 +391,7 @@ function ansichtVerlauf() {
 <div class="k"><h2>Letzte Wochen</h2>${zeilen || '<div class="s">Noch keine abgeschlossene Woche.</div>'}</div>
 <div class="k"><h2>Urlaub vorher eintragen</h2><div class="r"><label class="f">Von<input type="date" data-a="uVon" id="uVon" min="${morgen}"></label><label class="f">Bis<input type="date" id="uBis" min="${morgen}"></label></div>${knopf('urlaub', 'Urlaub speichern', 'leer')}${url}</div>
 ${knopf('teilen', 'Wochenrückblick teilen')}
+${sichKarte()}
 <details class="k"><summary>Sicherheit und Einstellungen</summary>${GESICHT.moeglich() ? knopf('faceIdEin', mitGesicht() ? 'Face ID neu einrichten' : 'Face ID einrichten', mitGesicht() ? 'leer' : '') : ''}${knopf('sperre', 'Jetzt sperren', 'leer')}${knopf('seite', 'Plan ändern', 'leer', 'plan')}${knopf('studio', 'Studio-Standort neu speichern', 'leer')}${knopf('export', 'Sicherung herunterladen', 'leer')}<label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label><div class="s">Die Sicherung ist mit deinem Passwort verschlüsselt. ${STAND}</div></details>`];
 }
 
@@ -454,7 +461,7 @@ const AKTION = {
     try { await githubPlan(key); } catch { return melde('Der Schlüssel hat keinen Zugriff auf rezepte-daten.'); }
     S.rezKey = key; S.radGesendet = null; melde('Mit der Rezept-App verbunden.');
   },
-  rezTrennen: () => { S.rezKey = ''; S.radGesendet = null; },
+  rezTrennen: () => { if (!S.sichKey && merker().sha) S.sichKey = S.rezKey; S.rezKey = ''; S.radGesendet = null; },
   temp: (_, v) => { if (v !== '' && isFinite(+v)) S.minTemp = +v; },
   start: (_, v) => { S.start = zahlAus(v); },
   ziel: (_, v) => { S.ziel = zahlAus(v); },
@@ -502,10 +509,10 @@ function krankMelden(bis) {
 }
 // Diese Eingaben speichern, ohne neu zu zeichnen, damit die iOS-Auswahlräder offen bleiben.
 const OHNE_ZEICHNEN = ['zeit', 'radZeit', 'uVon', 'kalender', 'export'];
-Object.assign(AKTION, UEBUNG_AKTION);
+Object.assign(AKTION, UEBUNG_AKTION, SICH_AKTION);
 async function fuehreAus(el) {
   const name = el.dataset.a;
-  if (!S && !['faceId', 'import'].includes(name)) return;
+  if (!S && !['faceId', 'import', 'sichHolen'].includes(name)) return;
   try { await AKTION[name](el.dataset.arg, el.value, el); await speichern(); sendeRadtage(); }
   catch (e) { melde(e.name === 'NotAllowedError' ? 'Face ID abgebrochen. Tippe noch einmal.' : e.message); }
   if (!OHNE_ZEICHNEN.includes(name)) zeichne();
@@ -540,8 +547,9 @@ document.addEventListener('keydown', e => {
 // Im App-Umschalter nichts zeigen und nach einer Minute im Hintergrund sperren.
 document.addEventListener('visibilitychange', () => {
   document.body.classList.toggle('verdeckt', document.hidden);
-  if (document.hidden) { verborgen = Date.now(); return; }
+  if (document.hidden) { verborgen = Date.now(); if (S && tresor.daten.iv !== merker().iv) sichern(); return; }
   if (S && Date.now() - verborgen > 60000) { abschliessen(); gesichtSofort(); }
+  else if (S) sichPlanen(300);
 });
 zeichne(); gesichtSofort();
 if ('serviceWorker' in navigator) {

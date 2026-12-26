@@ -14,6 +14,10 @@ async function ausPasswort(pw, salt) {
   return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: RUNDEN }, basis, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
+// Zuletzt gespeicherter Inhalt, damit Antippen ohne Änderung nichts neu schreibt.
+let zuletzt = null;
+const gespeichertIst = d => { zuletzt = JSON.stringify(d); };
+const unveraendert = d => JSON.stringify(d) === zuletzt;
 let tresor = null, roh = null, schluessel = null, schlange = Promise.resolve();
 function tresorLesen() {
   try {
@@ -40,12 +44,14 @@ const mitPasswort = async pw => oeffnen(await ausPasswort(pw, ab64(tresor.salt))
 function verschluesselt(daten) {
   const text = JSON.stringify(daten), k = schluessel;
   schlange = schlange.catch(() => {}).then(async () => {
-    if (!k || k !== schluessel) return;
-    tresor.daten = await zu(k, new TextEncoder().encode(text)); tresorSchreiben();
+    if (!k || k !== schluessel || text === zuletzt) return;
+    const daten = await zu(k, new TextEncoder().encode(text));
+    if (k !== schluessel) return;
+    tresor.daten = daten; tresorSchreiben(); zuletzt = text;
   });
   return schlange;
 }
-const sperren = () => { roh = null; schluessel = null; };
+const sperren = () => { roh = null; schluessel = null; zuletzt = null; };
 
 /* ---------- Face ID (faceid.js) ---------- */
 const mitGesicht = () => !!tresor && GESICHT.moeglich() && GESICHT.gilt(tresor.bio);
