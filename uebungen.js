@@ -27,20 +27,26 @@ function sauberUebungen(r, s) {
 
 const komma = n => String(n).replace('.', ',');
 function ansichtUebungen() {
-  const h = heute();
+  const hatB = S.uebungen.some(u => u.gruppe === 'B');
+  if (!hatB) gruppe = 'A';
   const liste = S.uebungen.filter(u => u.gruppe === gruppe);
-  let out = `<div class="r">${['A', 'B'].map(g => knopf('gruppe', 'Training ' + g, 'f ' + (g === gruppe ? '' : 'leer'), g)).join('')}</div>`;
-  if (!liste.length) out += '<div class="k"><div class="s">Noch keine Übung in diesem Training. Leg unten die erste an.</div></div>';
+  const erledigt = S.satz[heute()] || {};
+  const offen = liste.filter(u => !erledigt[u.id]).length;
+  let out = hatB ? `<div class="r">${['A', 'B'].map(g => knopf('gruppe', 'Training ' + g, 'f ' + (g === gruppe ? '' : 'leer'), g)).join('')}</div>` : '';
+  if (!liste.length) out += '<div class="k"><div class="s">Noch keine Übung. Leg unten die erste an.</div></div>';
   for (const u of liste) {
-    const fertig = (S.satz[h] || {})[u.id] || 0;
+    const fertig = !!erledigt[u.id];
     const frueher = u.verlauf.filter(v => v.kg !== u.kg).pop();
-    out += `<div class="k"><div class="kopf">${u.bild ? `<img src="${u.bild}" alt="Foto zu ${esc(u.name)}">` : `<span class="bildchen">${symbol(u.art)}</span>`}
-<div><b>${esc(u.name)}</b><div class="s">${[ARTEN[u.art][0], esc(u.geraet)].filter(Boolean).join(' · ')}</div><div class="s">${u.saetze} Sätze × ${esc(u.wdh)}</div></div></div>
-<div class="stufe">${knopf('minus', '−', 'leer', u.id)}<div><b>${komma(u.kg)} kg</b>${frueher ? `<div class="s">vorher ${komma(frueher.kg)} kg</div>` : ''}</div>${knopf('plusKg', '+', 'leer', u.id)}</div>
-<div class="saetze">${[...Array(u.saetze)].map((_, i) => `<button class="${i < fertig ? '' : 'leer'}" data-a="satz" data-arg="${u.id}|${i + 1}" aria-pressed="${i < fertig}" aria-label="Satz ${i + 1} erledigt">${i < fertig ? '✓' : i + 1}</button>`).join('')}</div>
-${knopf('uBearbeiten', 'Bearbeiten', 'leer', u.id)}</div>`;
+    out += `<div class="k uebung ${fertig ? 'fertig' : ''}"><div class="kopf">${u.bild ? `<img src="${u.bild}" alt="">` : `<span class="bildchen">${symbol(u.art)}</span>`}
+<button class="name" data-a="uBearbeiten" data-arg="${u.id}" aria-label="${esc(u.name)} bearbeiten"><b>${esc(u.name)}</b><span class="s">${[`${u.saetze} × ${esc(u.wdh)}`, esc(u.geraet)].filter(Boolean).join(' · ')}</span></button>
+<button class="haken ${fertig ? '' : 'leer'}" data-a="fertig" data-arg="${u.id}" aria-pressed="${fertig}" aria-label="${esc(u.name)} erledigt">✓</button></div>
+<div class="stufe">${knopf('minus', '−', 'leer', u.id)}<div><b>${komma(u.kg)} kg</b>${frueher ? `<div class="s">vorher ${komma(frueher.kg)} kg</div>` : ''}</div>${knopf('plusKg', '+', 'leer', u.id)}</div></div>`;
   }
-  return ['Trainingsplan', 'Gewicht anpassen, Sätze abhaken', out + formular()];
+  if (liste.length) out += hatB
+    ? (gruppe === 'B' ? knopf('loescheB', 'Training B löschen', 'leer') : '')
+    : knopf('kopiere', 'Als zweites Training kopieren', 'leer');
+  const unter = !liste.length ? 'Deine Übungen' : offen ? `Noch ${offen} von ${liste.length} offen` : 'Alle Übungen geschafft';
+  return ['Trainingsplan', unter, out + formular()];
 }
 
 function formular() {
@@ -78,9 +84,18 @@ const UEBUNG_AKTION = {
   gruppe: g => { gruppe = g; bearbeite = null; },
   minus: id => gewichtStufe(id, -2.5),
   plusKg: id => gewichtStufe(id, 2.5),
-  satz: a => {
-    const [id, n] = a.split('|'), tag = S.satz[heute()] || (S.satz[heute()] = {});
-    tag[id] = tag[id] === +n ? +n - 1 : +n;
+  // Der Haken gilt nur für heute; beim nächsten Training ist alles wieder offen.
+  fertig: id => {
+    const tag = S.satz[heute()] || (S.satz[heute()] = {});
+    if (tag[id]) delete tag[id]; else tag[id] = 1;
+  },
+  kopiere: () => {
+    const kopien = S.uebungen.filter(u => u.gruppe === 'A').map((u, i) => ({ ...u, id: Date.now().toString(36) + i, gruppe: 'B', verlauf: u.verlauf.map(v => ({ ...v })) }));
+    S.uebungen.push(...kopien); gruppe = 'B'; melde('Kopiert. Änderungen hier lassen Training A unverändert.');
+  },
+  loescheB: () => {
+    if (!confirm('Training B mit allen Übungen löschen?')) return;
+    S.uebungen = S.uebungen.filter(u => u.gruppe !== 'B'); gruppe = 'A'; bearbeite = null;
   },
   uBearbeiten: id => { bearbeite = id; weiter = '#eName'; },
   uSpeichern: async () => {

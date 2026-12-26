@@ -64,8 +64,13 @@ nav[hidden]{display:none}
 .bildchen{display:flex;align-items:center;justify-content:center;border:1px solid #38363B;color:#FF7B7F}
 .stufe{display:grid;grid-template-columns:56px 1fr 56px;gap:8px;align-items:center;text-align:center}
 .stufe button{font-size:22px}
-.saetze{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
-.saetze button{padding:0}
 .arten{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .arten span{flex-direction:column;font-size:12px;padding:8px 0;min-height:64px}
 input[type=file]{padding:8px}
+.uebung{padding:12px}
+.uebung .kopf img,.uebung .bildchen{width:48px;height:48px}
+.uebung .kopf>button.name{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;background:none;padding:0;color:#F4F1EF;text-align:left;font-size:16px}
+.haken{width:44px;padding:0;flex:none}
+.haken.leer{color:#A8A5A3}
+.uebung.fertig .kopf>*:not(.haken),.uebung.fertig .stufe{opacity:.55}
+.uebung .stufe{grid-template-columns:64px 1fr 64px}
