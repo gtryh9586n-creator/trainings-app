@@ -1,0 +1,29 @@
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:480px;background:#111113;color:#F4F1EF;font:16px/1.45 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 calc(96px + env(safe-area-inset-bottom))}
+header{display:flex;gap:12px;align-items:center;padding:20px 20px 0}
+h1{margin:0;font-size:22px}
+h2{margin:0;font-size:16px}
+main{padding:12px 20px;display:flex;flex-direction:column;gap:12px}
+.s{font-size:13px;color:#A8A5A3}
+.k{background:#1C1C20;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.k.rot{background:#A31621}
+.k.rot .s{color:#F4F1EF}
+.k.warn{border:1px solid #F2B84B}
+.z{font-size:32px;font-weight:700}
+.r{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.r>label,.r>.f{flex:1;min-width:0}
+button,input,select,.btn{min-height:44px;border-radius:10px;font:600 15px system-ui,sans-serif;padding:0 14px}
+button{border:0;background:#A31621;color:#fff;cursor:pointer}
+button.hell{background:#F4F1EF;color:#111113}
+button.leer,.btn{background:#111113;border:1px solid #38363B;color:#F4F1EF}
+.btn{display:flex;align-items:center;justify-content:center;cursor:pointer}
+input,select{width:100%;background:#111113;border:1px solid #38363B;color:#F4F1EF;color-scheme:dark;font-weight:400;font-size:16px}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#A8A5A3}
+.zeile{display:flex;justify-content:space-between;padding-top:8px;border-top:1px solid #38363B}
+#meldung{position:fixed;left:20px;right:20px;bottom:calc(92px + env(safe-area-inset-bottom));max-width:440px;margin:auto;background:#F4F1EF;color:#111113;border-radius:10px;padding:12px 14px}
+#meldung:empty{display:none}
+nav{position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:auto;display:grid;grid-template-columns:repeat(4,1fr);background:#1C1C20;border-top:1px solid #38363B;padding:8px 0 calc(12px + env(safe-area-inset-bottom))}
+nav button{background:none;color:#A8A5A3;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;min-height:48px;padding:0}
+nav button[aria-current]{color:#FF7B7F}
+svg{flex:none}
+.r>button.f{padding:0 4px}
