@@ -14,19 +14,26 @@ const BILD = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/;
 let gruppe = 'A', bearbeite = null;
 // Studioübung, Ersatz an der Kraftstation, Art, Einstellung. Gleicher Name heißt: gleiche Übung.
 const STATION = [
-  ['Butterfly Reverse', 'Reverse Fly am Kabel', 'kabel', 'Kabel unten, vorgebeugt, Arm seitlich heben, je Seite'],
-  ['Brustpresse', 'Brustpresse', 'geraet', 'Wie im Studio'],
-  ['Beinpresse', 'Beinpresse', 'geraet', 'Wie im Studio'],
-  ['Adduktorenmaschine', 'Adduktoren am Kabel', 'kabel', 'Kabel unten, Fußschlaufe, Bein nach innen, je Seite'],
-  ['Abduktorenmaschine', 'Abduktoren am Kabel', 'kabel', 'Kabel unten, Fußschlaufe, Bein nach außen, je Seite'],
-  ['Butterfly', 'Butterfly', 'geraet', 'Wie im Studio'],
-  ['Schulterpresse', 'Schulterdrücken am Kabel', 'kabel', 'Kabel unten, Stange von den Schultern hochdrücken'],
-  ['Beinstrecker', 'Beinstrecker', 'geraet', 'Wie im Studio'],
-  ['Latzug breit', 'Latzug breit', 'kabel', 'Wie im Studio'],
-  ['Rückenstrecker', 'Rumänisches Kreuzheben am Kabel', 'kabel', 'Kabel unten, Rücken gerade, Hüfte nach hinten'],
-  ['Trizepsmaschine', 'Trizepsdrücken am Kabel', 'kabel', 'Kabel oben, Ellenbogen am Körper'],
-  ['Preacher Curl Maschine', 'Bizeps-Curls am Kabel', 'kabel', 'Kabel unten, Stange, Ellenbogen am Körper']
+  ['Butterfly Reverse', 'Reverse Fly am Kabel', 'kabel', 'Kabel unten, Einzelgriff, vorgebeugt, je Seite'],
+  ['Brustpresse', 'Brustpresse', 'geraet', 'Pressarme, 5-kg-Schritte'],
+  ['Beinpresse', 'Beinpresse', 'geraet', 'Beinpresse einstecken, höchstens 70 kg'],
+  ['Adduktorenmaschine', 'Adduktoren am Kabel', 'kabel', 'Kabel unten, Knöchelriemen, Bein nach innen, je Seite'],
+  ['Abduktorenmaschine', 'Abduktoren am Kabel', 'kabel', 'Kabel unten, Knöchelriemen, Bein nach außen, je Seite'],
+  ['Butterfly', 'Butterfly', 'geraet', 'Butterfly-Arme'],
+  ['Schulterpresse', 'Schulterdrücken am Kabel', 'kabel', 'Kabel unten, kurze Stange, nach oben drücken'],
+  ['Beinstrecker', 'Beinstrecker', 'geraet', 'Fußrollen am Sitz'],
+  ['Latzug breit', 'Latzug breit', 'kabel', 'Kabel oben, Latzugstange'],
+  ['Rückenstrecker', 'Rumänisches Kreuzheben am Kabel', 'kabel', 'Kabel unten, kurze Stange, Rücken gerade'],
+  ['Trizepsmaschine', 'Trizepsdrücken am Kabel', 'kabel', 'Kabel oben, Trizepsgriff, Ellenbogen am Körper'],
+  ['Preacher Curl Maschine', 'Preacher Curls am Armpolster', 'kabel', 'Beinpresse gegen Armpolster tauschen, Kabel unten']
 ];
+// Hinweise der ersten Fassung (2026-12-27); unveränderte werden beim Laden durch die für die HGX150 ersetzt.
+const STATION_ALT = ['Kabel unten, vorgebeugt, Arm seitlich heben, je Seite', 'Wie im Studio', 'Wie im Studio', 'Kabel unten, Fußschlaufe, Bein nach innen, je Seite', 'Kabel unten, Fußschlaufe, Bein nach außen, je Seite', 'Wie im Studio', 'Kabel unten, Stange von den Schultern hochdrücken', 'Wie im Studio', 'Wie im Studio', 'Kabel unten, Rücken gerade, Hüfte nach hinten', 'Kabel oben, Ellenbogen am Körper', 'Kabel unten, Stange, Ellenbogen am Körper'];
+function stationNeu(u) {
+  if (!vonStation(u)) return;
+  const i = STATION.findIndex((x, n) => (x[1] === u.name || (n === 11 && u.name === 'Bizeps-Curls am Kabel')) && STATION_ALT[n] === u.geraet);
+  if (i >= 0) [, u.name, , u.geraet] = STATION[i];
+}
 const vonStation = u => u.id.startsWith('ks');
 
 function sauberUebungen(r, s) {
@@ -37,6 +44,7 @@ function sauberUebungen(r, s) {
     kg: zahl(u.kg, 1000), saetze: Math.round(zahl(u.saetze, 10)), wdh: text(u.wdh), bild: BILD.test(u.bild) ? u.bild : '',
     verlauf: (Array.isArray(u.verlauf) ? u.verlauf : []).filter(v => v && DATUM.test(v.tag)).map(v => ({ tag: v.tag, kg: zahl(v.kg, 1000) })).slice(-60)
   }));
+  s.uebungen.forEach(stationNeu);
   for (const [tag, o] of Object.entries(r.satz || {})) if (DATUM.test(tag) && o && typeof o === 'object')
     s.satz[tag] = Object.fromEntries(Object.entries(o).filter(([k, n]) => /^[a-z0-9]+$/.test(k) && Number.isInteger(n)));
 }
@@ -97,7 +105,9 @@ async function verkleinern(datei) {
 function gewichtStufe(id, schritt) {
   const u = S.uebungen.find(x => x.id === id), h = heute();
   if (!u.verlauf.some(v => v.tag === h)) u.verlauf.push({ tag: h, kg: u.kg });
-  u.kg = Math.max(0, Math.round((u.kg + schritt) * 100) / 100);
+  // Die HGX150 hat 14 Platten zu 5 kg.
+  if (vonStation(u)) u.kg = Math.min(70, Math.max(5, (schritt > 0 ? Math.floor(u.kg / 5) + 1 : Math.ceil(u.kg / 5) - 1) * 5));
+  else u.kg = Math.max(0, Math.round((u.kg + schritt) * 100) / 100);
 }
 const UEBUNG_AKTION = {
   gruppe: g => { gruppe = g; bearbeite = null; },
@@ -122,7 +132,7 @@ const UEBUNG_AKTION = {
     const alt = S.uebungen.filter(u => u.gruppe === 'A'), zeit = Date.now().toString(36);
     const neu = STATION.map(([studio, name, art, geraet], i) => {
       const u = alt.find(x => x.name.trim().toLowerCase() === studio.toLowerCase());
-      const kg = u && studio === name ? Math.max(5, Math.floor(u.kg / 10) * 5) : 5;
+      const kg = u && studio === name ? Math.min(70, Math.max(5, Math.floor(u.kg / 10) * 5)) : 5;
       return { id: 'ks' + zeit + i, name, art, geraet, gruppe: 'B', kg, saetze: 3, wdh: '10', bild: '', verlauf: [] };
     });
     S.uebungen = [...S.uebungen.filter(u => u.gruppe !== 'B'), ...neu]; gruppe = 'B'; bearbeite = null;
