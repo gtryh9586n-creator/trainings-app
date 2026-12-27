@@ -177,7 +177,7 @@ async function sendeRadtage() {
   if (ok) sendeRadtage(); // falls sich währenddessen etwas geändert hat
 }
 function rezeptKarte() {
-  return `<details class="k"${S.rezKey ? '' : ' open'}><summary>Rezept-App</summary>${S.rezKey
+  return `<details class="k"${S.rezKey ? '' : ' open'}><summary><span><b>Rezept-App</b><div class="s">${S.rezKey ? 'Verbunden' : 'Noch nicht verbunden'}</div></span></summary>${S.rezKey
     ? `<div class="s">${rezStand || 'Verbunden. Deine Radtage werden automatisch übertragen.'}</div>${knopf('rezTauschen', 'GitHub-Schlüssel tauschen', 'leer')}${knopf('rezTrennen', 'Verbindung trennen', 'leer')}`
     : `<div class="s">Füge denselben GitHub-Schlüssel wie in der Rezept-App ein. Er wird mit deinen Trainingsdaten verschlüsselt.</div><label>GitHub-Schlüssel<input id="rezKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>${knopf('rezVerbinden', 'Verbinden', '')}`}</details>`;
 }
@@ -245,7 +245,7 @@ function ansichtWoche() {
   return [h < S.plan.start ? `Start am ${kurz(S.plan.start)}` : 'Diese Woche', `KW ${kw(mo)} · ${kurz(mo)} bis ${kurz(plus(mo, 6))}`, out];
 }
 
-const streckeKarte = () => { const st = S.strecke; return `<details class="k" ${st ? '' : 'open'}><summary>${st ? `${esc(st.von.name)} → ${esc(st.nach.name)}` : 'Deine Strecke'}</summary>
+const streckeKarte = () => { const st = S.strecke; return `<details class="k" ${st ? '' : 'open'}><summary><span><b>Deine Strecke</b><div class="s">${st ? `${esc(st.von.name.split(',')[0])} → ${esc(st.nach.name.split(',')[0])}` : 'Noch nicht eingetragen'}</div></span></summary>
 <label>Start (Ort oder PLZ)<input id="oVon" enterkeyhint="next" value="${st ? esc(st.von.name.split(',')[0]) : ''}"></label>
 <label>Ziel (Ort oder PLZ)<input id="oNach" enterkeyhint="next" value="${st ? esc(st.nach.name.split(',')[0]) : ''}"></label>
 <div class="r"><label>Hinfahrt<input type="time" id="oHin" value="${st ? st.hin : '07:00'}"></label><label>Rückfahrt<input type="time" id="oZur" value="${st ? st.zurueck : '16:00'}"></label></div>
@@ -384,11 +384,11 @@ function ansichtVerlauf() {
 ${knopf('teilen', 'Wochenrückblick teilen', 'leer')}`];
 }
 function ansichtEinstellungen() {
-  return ['Einstellungen', STAND, `<div class="k"><h2>Training</h2>${knopf('seite', 'Plan ändern', 'leer', 'plan')}</div>
+  return ['Einstellungen', STAND, `<div class="list"><details class="k"><summary><span><b>Training</b><div class="s">Trainingsplan ändern</div></span></summary>${knopf('seite', 'Plan ändern', 'leer', 'plan')}</details>
 ${streckeKarte()}
 ${sichKarte()}
 ${rezeptKarte()}
-<details class="k"><summary>Sicherheit</summary>${GESICHT.moeglich() ? knopf('faceIdEin', mitGesicht() ? 'Face ID neu einrichten' : 'Face ID einrichten', 'leer') : ''}${knopf('sperre', 'Jetzt sperren', 'leer')}${knopf('export', 'Sicherung herunterladen', 'leer')}<label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label><div class="s">Die Sicherung ist mit deinem Passwort verschlüsselt. ${STAND}</div></details>`];
+<details class="k"><summary><span><b>Sicherheit</b><div class="s">${mitGesicht() ? 'Face ID ist an' : 'Passwort, Sicherungsdatei'}</div></span></summary>${GESICHT.moeglich() ? knopf('faceIdEin', mitGesicht() ? 'Face ID neu einrichten' : 'Face ID einrichten', 'leer') : ''}${knopf('sperre', 'Jetzt sperren', 'leer')}${knopf('export', 'Sicherung herunterladen', 'leer')}<label class="btn">Sicherung laden<input type="file" accept="application/json,.json" data-a="import" hidden></label><div class="s">Die Sicherung ist mit deinem Passwort verschlüsselt. ${STAND}</div></details></div>`];
 }
 
 /* ---------- Aktionen ---------- */
@@ -563,3 +563,5 @@ if ('serviceWorker' in navigator) {
   }).catch(() => {});
 }
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+
+document.querySelector('header').addEventListener('click', e => { if (!e.target.closest('button')) scrollTo({ top: 0, behavior: 'smooth' }); });

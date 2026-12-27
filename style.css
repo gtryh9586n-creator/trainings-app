@@ -97,3 +97,8 @@ details[open]>summary::after{content:"";transform:rotate(225deg);margin-top:4px}
 .uebung{gap:4px}.uebung .stufe button{background:none}
 button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid #FF7B7F;outline-offset:-2px}
 [hidden]{display:none!important}
+
+/* Kopfleiste bleibt beim Scrollen stehen. */
+body{padding-top:0}
+header{position:sticky;top:0;z-index:1;background:#111113;padding:calc(12px + env(safe-area-inset-top)) 20px 8px;cursor:pointer}
+.list>.k{border-radius:0}
