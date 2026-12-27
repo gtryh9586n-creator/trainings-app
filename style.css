@@ -96,3 +96,4 @@ details[open]>summary::after{content:"";transform:rotate(225deg);margin-top:4px}
 .fertig .haken span{background:#5FB88A;border-color:#5FB88A;color:#111113}
 .uebung{gap:4px}.uebung .stufe button{background:none}
 button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid #FF7B7F;outline-offset:-2px}
+[hidden]{display:none!important}

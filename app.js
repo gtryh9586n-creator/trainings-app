@@ -2,7 +2,7 @@
 // Persönliche Angaben liegen verschlüsselt im Browser (localStorage) und als Sicherung in trainings-app-daten (sicherung.js).
 const KEY = 'waechter-training-v1';
 const MIN_MINUTEN = 30;
-const STAND = 'Version 14';
+const STAND = 'Version 15';
 const TAGE = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 
 /* ---------- Datum (lokal, als JJJJ-MM-TT) ---------- */
@@ -31,7 +31,7 @@ function sauber(roh) {
   // Ältere Pläne hatten zwei feste Felder (tag1, tag2).
   const wt = p && (Array.isArray(p.tage) ? p.tage : [p.tag1, p.tag2]);
   if (p && tag(p.start) && /^\d\d:\d\d$/.test(p.zeit) && wt.length && wt.every(n => Number.isInteger(n) && n >= 0 && n < 7))
-    s.plan = { start: p.start, zeit: p.zeit, tage: [...new Set(wt)].sort() };
+    s.plan = { start: p.start, zeit: p.zeit, tage: [...new Set(wt)].sort(), zeiten: Object.fromEntries(Object.entries(p.zeiten || {}).filter(([n, z]) => /^[0-6]$/.test(n) && /^\d\d:\d\d$/.test(z))) };
   for (const [k, v] of Object.entries(r.wochen || {})) if (tag(k) && Array.isArray(v)) s.wochen[k] = v.filter(tag).slice(0, 7);
   for (const k of Object.keys(r.da || {})) if (tag(k)) s.da[k] = true;
   if (r.offen && tag(r.offen.tag) && zahl(r.offen.seit) !== null) s.offen = { tag: r.offen.tag, seit: r.offen.seit };
@@ -66,7 +66,9 @@ async function speichern() {
 const imUrlaub = t => S.urlaub.some(u => t >= u.von && t <= u.bis);
 const istKrank = t => S.krank.some(u => t >= u.von && t <= u.bis);
 const frei_ = t => imUrlaub(t) || istKrank(t);
-const zeitFuer = t => S.zeiten[t] || S.plan.zeit;
+const wochentag = t => (new Date(t + 'T12:00').getDay() + 6) % 7;
+// Zuerst die für diesen Termin geänderte Zeit, sonst die Zeit des Wochentags.
+const zeitFuer = t => S.zeiten[t] || (S.plan.zeiten || {})[wochentag(t)] || S.plan.zeit;
 const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 // Die geplanten Trainingstage einer Woche (Montag als Schlüssel).
 function slots(mo) {
@@ -194,7 +196,7 @@ function ansichtPlan() {
   return ['Dein Plan', 'Training zu Hause', `<div class="k">
 ${tage}
 <div class="s">3 Tage sind ein guter Start. Du kannst jederzeit mehr wählen.</div>
-<label>Uhrzeit<input type="time" id="pZeit" value="${p.zeit || '06:00'}"></label>
+${TAGE.map((t, i) => `<label ${(p.tage || []).includes(i) ? '' : 'hidden'}>Uhrzeit ${t}<input type="time" id="pZeit${i}" value="${(p.zeiten || {})[i] || p.zeit || '06:00'}"></label>`).join('')}
 <label>Start<input type="date" id="pStart" value="${start}"></label>
 ${knopf('planSpeichern', 'Plan speichern')}</div>`];
 }
@@ -398,12 +400,15 @@ const AKTION = {
   planSpeichern: () => {
     const v = id => $(id).value;
     const tage = [...document.querySelectorAll('input[name=pTage]:checked')].map(e => +e.value);
-    if (v('pStart') === '' || v('pZeit') === '') return melde('Bitte alle Felder ausfüllen.');
     if (!tage.length) return melde('Bitte mindestens einen Tag wählen.');
+    if (v('pStart') === '' || tage.some(n => v('pZeit' + n) === '')) return melde('Bitte alle Felder ausfüllen.');
+    const zeiten = Object.fromEntries(tage.map(n => [n, v('pZeit' + n).slice(0, 5)]));
     // Laufende und vergangene Wochen behalten ihre bisherigen Tage.
     if (S.plan) for (let mo = ersteWoche(); mo <= montag(heute()); mo = plus(mo, 7)) S.wochen[mo] = slots(mo);
     const laeuft = S.plan && ersteWoche() <= montag(heute());
-    S.plan = { start: v('pStart'), zeit: v('pZeit').slice(0, 5), tage }; seite = 'woche';
+    // Tage der laufenden Woche, die aus dem Plan fallen, behalten ihre Uhrzeit.
+    if (laeuft) slots(montag(heute())).filter(t => !tage.includes(wochentag(t))).forEach(t => { S.zeiten[t] = zeitFuer(t); });
+    S.plan = { start: v('pStart'), zeit: zeiten[tage[0]], tage, zeiten }; seite = 'woche';
     if (laeuft) melde('Gespeichert. Neue Tage gelten ab nächster Woche.');
   },
   ein: () => { S.offen = { tag: heute(), seit: Date.now() }; melde('Eingecheckt. Viel Erfolg.'); },
@@ -416,6 +421,8 @@ const AKTION = {
   verschieben: (alt, neu) => {
     const mo = montag(alt), t = slots(mo);
     if (!neu || neu < heute() || montag(neu) !== mo || t.includes(neu)) return;
+    // Ein Ersatztag ohne eigene Zeit übernimmt die Zeit des alten Termins.
+    if (!(S.plan.zeiten || {})[wochentag(neu)]) S.zeiten[neu] = zeitFuer(alt);
     S.wochen[mo] = t.map(x => x === alt ? neu : x);
     weiter = `input[data-a="zeit"][data-arg="${neu}"]`;
   },
@@ -525,6 +532,8 @@ document.addEventListener('submit', async e => {
     GESICHT.abbrechen(); entsperrt(await mitPasswort(pw)); zeichne(); gesichtAnbieten();
   } catch { melde(form === 'fAuf' ? 'Falsches Passwort.' : 'Speichern nicht möglich.'); knopfEl.disabled = false; }
 });
+// Im Plan nur für gewählte Tage ein Uhrzeitfeld zeigen.
+document.addEventListener('change', e => { if (e.target.name === 'pTage') $('pZeit' + e.target.value).parentElement.hidden = !e.target.checked; });
 // Enter springt zum nächsten Feld.
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
