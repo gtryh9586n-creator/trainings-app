@@ -8,7 +8,7 @@ const ARTEN = {
   koerper: ['Körper', '<circle cx="12" cy="4" r="2"/><path d="M4 8l8 2 8-2M12 10v5l-4 6M12 15l4 6"/>'],
   cardio: ['Cardio', '<path d="M3 12h4l3-7 4 14 3-7h4"/>']
 };
-const VORSCHLAEGE = { Beinpresse: 'geraet', Brustpresse: 'geraet', Latzug: 'kabel', 'Rudern sitzend': 'kabel', Schulterdrücken: 'kurz', 'Bizeps-Curls': 'kurz', Kniebeuge: 'lang', Kreuzheben: 'lang', Plank: 'koerper', Ausfallschritte: 'koerper', Crosstrainer: 'cardio', Laufband: 'cardio' };
+const VORSCHLAEGE = { Heimtrainer: 'cardio', Beinpresse: 'geraet', Brustpresse: 'geraet', Latzug: 'kabel', 'Rudern sitzend': 'kabel', Schulterdrücken: 'kurz', 'Bizeps-Curls': 'kurz', Kniebeuge: 'lang', Kreuzheben: 'lang', Plank: 'koerper', Ausfallschritte: 'koerper', Crosstrainer: 'cardio', Laufband: 'cardio' };
 const symbol = art => `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ARTEN[art][1]}</svg>`;
 const BILD = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/;
 let gruppe = 'A', bearbeite = null;
@@ -41,7 +41,7 @@ function ansichtUebungen() {
     out += `<div class="k uebung ${fertig ? 'fertig' : ''}"><div class="kopf">${u.bild ? `<img src="${u.bild}" alt="">` : `<span class="bildchen">${symbol(u.art)}</span>`}
 <button class="name" data-a="uBearbeiten" data-arg="${u.id}" aria-label="${esc(u.name)} bearbeiten"><b>${esc(u.name)}</b><span class="s">${[`${u.saetze} × ${esc(u.wdh)}`, esc(u.geraet)].filter(Boolean).join(' · ')}</span></button>
 <button class="haken ${fertig ? '' : 'leer'}" data-a="fertig" data-arg="${u.id}" aria-pressed="${fertig}" aria-label="${esc(u.name)} erledigt"><span>✓</span></button></div>
-<div class="stufe">${knopf('minus', '−', 'leer', u.id)}<div><b>${komma(u.kg)} kg</b>${frueher ? `<div class="s">vorher ${komma(frueher.kg)} kg</div>` : ''}</div>${knopf('plusKg', '+', 'leer', u.id)}</div></div>`;
+${u.art === 'cardio' ? '' : `<div class="stufe">${knopf('minus', '−', 'leer', u.id)}<div><b>${komma(u.kg)} kg</b>${frueher ? `<div class="s">vorher ${komma(frueher.kg)} kg</div>` : ''}</div>${knopf('plusKg', '+', 'leer', u.id)}</div>`}</div>`;
   }
   if (liste.length) out += hatB
     ? (gruppe === 'B' ? knopf('loescheB', 'Training B löschen', 'leer') : '')
