@@ -12,6 +12,22 @@ const VORSCHLAEGE = { Heimtrainer: 'cardio', Beinpresse: 'geraet', Brustpresse: 
 const symbol = art => `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ARTEN[art][1]}</svg>`;
 const BILD = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/;
 let gruppe = 'A', bearbeite = null;
+// Studioübung, Ersatz an der Kraftstation, Art, Einstellung. Gleicher Name heißt: gleiche Übung.
+const STATION = [
+  ['Butterfly Reverse', 'Reverse Fly am Kabel', 'kabel', 'Kabel unten, vorgebeugt, Arm seitlich heben, je Seite'],
+  ['Brustpresse', 'Brustpresse', 'geraet', 'Wie im Studio'],
+  ['Beinpresse', 'Beinpresse', 'geraet', 'Wie im Studio'],
+  ['Adduktorenmaschine', 'Adduktoren am Kabel', 'kabel', 'Kabel unten, Fußschlaufe, Bein nach innen, je Seite'],
+  ['Abduktorenmaschine', 'Abduktoren am Kabel', 'kabel', 'Kabel unten, Fußschlaufe, Bein nach außen, je Seite'],
+  ['Butterfly', 'Butterfly', 'geraet', 'Wie im Studio'],
+  ['Schulterpresse', 'Schulterdrücken am Kabel', 'kabel', 'Kabel unten, Stange von den Schultern hochdrücken'],
+  ['Beinstrecker', 'Beinstrecker', 'geraet', 'Wie im Studio'],
+  ['Latzug breit', 'Latzug breit', 'kabel', 'Wie im Studio'],
+  ['Rückenstrecker', 'Rumänisches Kreuzheben am Kabel', 'kabel', 'Kabel unten, Rücken gerade, Hüfte nach hinten'],
+  ['Trizepsmaschine', 'Trizepsdrücken am Kabel', 'kabel', 'Kabel oben, Ellenbogen am Körper'],
+  ['Preacher Curl Maschine', 'Bizeps-Curls am Kabel', 'kabel', 'Kabel unten, Stange, Ellenbogen am Körper']
+];
+const vonStation = u => u.id.startsWith('ks');
 
 function sauberUebungen(r, s) {
   const zahl = (v, max) => typeof v === 'number' && v >= 0 && v <= max ? v : 0;
@@ -46,6 +62,8 @@ ${u.art === 'cardio' ? '' : `<div class="stufe">${knopf('minus', '−', 'leer', 
   if (liste.length) out += hatB
     ? (gruppe === 'B' ? knopf('loescheB', 'Training B löschen', 'leer') : '')
     : knopf('kopiere', 'Als zweites Training kopieren', 'leer');
+  if (!S.uebungen.some(vonStation)) out += knopf('station', 'Plan für die Kraftstation anlegen', '');
+  else if (gruppe === 'B' && liste.some(vonStation)) out += knopf('nurStation', 'Nur noch dieses Training behalten', 'leer');
   const unter = 'Deine Übungen';
   return ['Trainingsplan', unter, out + formular()];
 }
@@ -97,6 +115,22 @@ const UEBUNG_AKTION = {
   loescheB: () => {
     if (!confirm('Training B mit allen Übungen löschen?')) return;
     S.uebungen = S.uebungen.filter(u => u.gruppe !== 'B'); gruppe = 'A'; bearbeite = null;
+  },
+  // Gleiche Übungen starten mit dem halben Studiogewicht, Ersatzübungen mit 5 kg: Gewichte sind nicht vergleichbar.
+  station: () => {
+    if (S.uebungen.some(u => u.gruppe === 'B') && !confirm('Dein bisheriges Training B durch den Plan für die Kraftstation ersetzen?')) return;
+    const alt = S.uebungen.filter(u => u.gruppe === 'A'), zeit = Date.now().toString(36);
+    const neu = STATION.map(([studio, name, art, geraet], i) => {
+      const u = alt.find(x => x.name.trim().toLowerCase() === studio.toLowerCase());
+      const kg = u && studio === name ? Math.max(5, Math.floor(u.kg / 10) * 5) : 5;
+      return { id: 'ks' + zeit + i, name, art, geraet, gruppe: 'B', kg, saetze: 3, wdh: '10', bild: '', verlauf: [] };
+    });
+    S.uebungen = [...S.uebungen.filter(u => u.gruppe !== 'B'), ...neu]; gruppe = 'B'; bearbeite = null;
+    melde('Kraftstation ist jetzt Training B.');
+  },
+  nurStation: () => {
+    if (!confirm('Training A mit allen Übungen löschen und nur die Kraftstation behalten?')) return;
+    S.uebungen = S.uebungen.filter(u => u.gruppe === 'B').map(u => ({ ...u, gruppe: 'A' })); gruppe = 'A'; bearbeite = null;
   },
   uBearbeiten: id => { bearbeite = id; weiter = '#eName'; },
   uSpeichern: async () => {
